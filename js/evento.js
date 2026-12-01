@@ -8,11 +8,11 @@ export const NAVIDAD = {
 };
 export const TIERS = ['', 'Bronce', 'Plata', 'Oro', 'Platino', 'Hielo'];
 export const REWARDS = [
-  'Insignia 🎄 Navidad 2026 en bronce',
-  'Insignia en plata + gorro de Papá Noel en el avatar hasta Reyes',
-  'Insignia en oro + nieve cayendo en tu perfil hasta Reyes',
-  'Insignia en platino + título «Espíritu navideño»',
-  'Insignia de hielo animada + título «Leyenda de la Navidad»',
+  'Insignia de bronce',
+  'Plata + gorro de Papá Noel',
+  'Oro + nieve en tu perfil',
+  'Platino + título «Espíritu navideño»',
+  'Hielo + título «Leyenda de la Navidad»',
 ];
 export const PODIUM = [
   { n: 1, e: '🥇', title: 'Papá Noel', deco: 'Corona dorada en el avatar' },

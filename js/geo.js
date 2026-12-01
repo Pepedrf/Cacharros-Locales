@@ -3,12 +3,12 @@ import { normName } from './util.js';
 
 export function getPosition({ timeout = 12000, maximumAge = 60000 } = {}) {
   return new Promise((res, rej) => {
-    if (!('geolocation' in navigator)) return rej(new Error('Tu navegador no permite ubicación. Escribe el sitio a mano'));
+    if (!('geolocation' in navigator)) return rej(new Error('Sin ubicación. Escribe el sitio.'));
     navigator.geolocation.getCurrentPosition(
       p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
       e => rej(new Error(e.code === 1
-        ? 'Sin permiso de ubicación: actívalo en los ajustes del navegador o escribe el sitio a mano'
-        : 'No se pudo obtener tu ubicación. Escribe el sitio a mano')),
+        ? 'Sin permiso de ubicación. Escribe el sitio.'
+        : 'No te encuentro. Escribe el sitio.')),
       { enableHighAccuracy: true, timeout, maximumAge });
   });
 }

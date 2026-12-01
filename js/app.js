@@ -249,8 +249,8 @@ function outingCardHtml(o) {
 async function viewFeed() {
   setTab('feed');
   setHeader({ right: `<button class="icon-btn" data-action="refresh" aria-label="Actualizar">${I.refresh}</button>` });
-  view().innerHTML = `<div id="evb">${eventBanner()}</div>${rondaBanner()}<div class="feed" id="feed"></div><div id="sentinel">${loading()}</div>`;
-  loadWorld().then(() => { const b = $('#evb'); if (b) b.innerHTML = eventBanner(); }).catch(() => {});
+  view().innerHTML = `<div id="qbar">${quickBar()}</div><div class="feed" id="feed"></div><div id="sentinel">${loading()}</div>`;
+  loadWorld().then(() => { const b = $('#qbar'); if (b) b.innerHTML = quickBar(); }).catch(() => {});
   let offset = 0, done = false, busy = false, cursor = null, shown = 0;
   const PAGE = 10;
   async function more() {
@@ -435,7 +435,7 @@ async function viewForm(editId) {
       const list = [...known, ...osm.filter(o => !seen.has(normName(o.name)))].slice(0, 8);
       st.nearList = list;
       near.innerHTML = (list.length ? `<div class="near-chips">${list.map((p, i) => `<button type="button" class="near-chip ${p.n ? 'known' : ''}" data-i="${i}" data-name="${esc(p.name)}">${p.n ? '★ ' : ''}${esc(p.name)} <small>${fmtDist(p.dist)}${p.n ? ` · ${p.n}×` : ''}</small></button>`).join('')}</div>` : '')
-        + `<p class="near-msg">${list.length ? '¿No está?' : 'No encuentro bares aquí.'} Escríbelo (p. ej. «Casa de Javi») y quedará guardado en este punto para la próxima.</p>`;
+        + (list.length ? '' : `<p class="near-msg">No veo bares cerca. Escríbelo arriba.</p>`);
       const cur = $('#fPlace').value.trim();
       const match = cur && list.find(p => [p.name, ...(p.aliases || [])].some(a => normName(a) === normName(cur)));
       if (match) pickPlace(match);
@@ -533,8 +533,6 @@ async function deleteCurrentDrink() {
 
 // ---------- Bloques de estadísticas ----------
 function statBlock(sum) {
-  const parts = TYPES.filter(t => sum.byType[t.id] > 0);
-  const maxH = Math.max(1, ...sum.hist.slice(1));
   return `
   <div class="bigstats">
     <div><b>${sum.total}</b><small>Total</small></div>
@@ -542,17 +540,7 @@ function statBlock(sum) {
     <div><b>${sum.byType.copa}</b><small>🍹 Cacharros</small></div>
     <div><b>${sum.avgRating == null ? '—' : fmtNum(sum.avgRating)}</b><small>★ Media</small></div>
   </div>
-  ${sum.total ? `
-  <div class="panel">
-    <h4>Por tipo</h4>
-    <div class="typebar">${parts.map(t => `<span style="flex:${sum.byType[t.id]};background:${t.color}" title="${t.plural}"></span>`).join('')}</div>
-    <ul class="legend">${parts.map(t => `<li><i style="background:${t.color}"></i>${t.emoji} ${t.plural} <b>${sum.byType[t.id]}</b></li>`).join('')}</ul>
-  </div>
-  <div class="panel">
-    <h4>Notas <span class="muted">· media <b class="hl">${fmtNum(sum.avgRating)}</b></span></h4>
-    <div class="hist">${sum.hist.slice(1).map((n, i) => `<div class="hcol" title="${n} con un ${i + 1}">
-      <span class="hbar ${ratingClass(i + 1)}" style="height:${Math.max(n ? 6 : 2, (n / maxH) * 100)}%"></span><small>${i + 1}</small></div>`).join('')}</div>
-  </div>` : ''}`;
+`;
 }
 
 // ---------- Perfil ----------
@@ -576,7 +564,7 @@ async function viewProfile(username) {
       <div><h1>${esc(p.display_name)}</h1><p class="muted">@${esc(p.username)}</p>
       <div class="p-tags">${rankChip(p.id, true)}${rw?.title ? `<span class="xtitle">🎄 ${esc(rw.title)}</span>` : ''}</div>
       ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
-      ${isMe ? `<a class="btn ghost sm" href="#/ajustes">Editar perfil</a>` : ''}</div></div>
+      </div></div>
     ${vitrinaHtml(p, isMe)}
     <div id="pPeriod">${periodChips(period)}</div>
     <div id="pStats"></div>
@@ -611,7 +599,7 @@ async function viewProfile(username) {
       html += `<a class="drow" href="#/d/${esc(r.id)}">
         <span class="dday"><b>${dt.getDate()}</b><small>${dt.toLocaleDateString('es-ES', { weekday: 'short' })}</small></span>
         <span class="dthumb">${media(r, true)}</span>
-        <span class="dmain"><b>${TYPE[r.type]?.emoji || ''} ${esc(r.name || TYPE[r.type]?.label || '')}</b><small>${r.outing_id ? '🗺️ En ronda · ' : ''}${dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}${r.place ? ' · ' + esc(r.place) : ''}</small></span>
+        <span class="dmain"><b>${esc(r.place || r.name || TYPE[r.type]?.label || '')}</b><small>${r.outing_id ? '🗺️ ' : ''}${dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}${r.note ? ' · ' + esc(r.note) : ''}</small></span>
         ${score(r.rating)}</a>`;
     }
     $('#pList').innerHTML = `<div class="diary">${html}</div>`;
@@ -663,9 +651,7 @@ async function viewRanking() {
     $('#rBody').innerHTML = `
       <div class="tiles">
         <div class="tile"><small>Bebidas</small><b>${sum.total}</b></div>
-        <div class="tile"><small>Rondas de bares</small><b>${os.length}</b></div>
         <div class="tile"><small>Nota media</small><b>${sum.avgRating == null ? '—' : fmtNum(sum.avgRating)}</b></div>
-        <div class="tile"><small>Min/bebida en ronda</small><b>${totN ? RD.fmtPace(totMin / totN) : '—'}</b></div>
       </div>
       <div class="panel">
         <h4>La tabla</h4>
@@ -683,13 +669,13 @@ async function viewRanking() {
         ${places.length ? `<ol class="list">${places.map(p => { const pl = S.places.find(x => normName(x.name) === normName(p.place)); return `<li><span class="l-e">${I.pin}</span>
           <a class="l-main" ${pl ? `href="#/s/${esc(pl.id)}"` : ''}><b>${esc(p.place)}</b><small>${p.drinks} ${p.drinks === 1 ? 'bebida' : 'bebidas'} · ${p.visits === 1 ? '1 vez' : p.visits + ' veces'}</small></a>
           ${score(Math.round(p.avg))}</li>`; }).join('')}</ol>` : `<p class="muted small">Aún no hay sitios apuntados en este periodo.</p>`}</div>
-      <div class="panel"><h4>Récords de ronda</h4>
-        ${os.length ? `<div class="records">
+      ${os.length ? `<div class="panel"><h4>Récords de ronda</h4>
+        <div class="records">
           ${rec(recMost, '🍻', 'Más bebidas en una ronda', recMost?.st.n)}
           ${rec(recPace, '⚡', 'Mejor ritmo', recPace ? RD.fmtPace(recPace.st.pace) + ' min/bebida' : '')}
           ${rec(recDist, '🚶', 'Más kilómetros', recDist ? RD.fmtKm(recDist.st.dist) : '')}
           ${rec(recLong, '⏱️', 'Ronda más larga', recLong ? RD.fmtDur(recLong.st.mins) : '')}
-        </div>` : `<p class="muted small">Cuando salgáis de ronda con «Empezar ronda», aquí saldrán los récords.</p>`}</div>`;
+        </div></div>` : ''}`;
   };
   paint();
   view().onclick = (e) => {
@@ -932,9 +918,9 @@ function badgeHtml(b) {
 function vitrinaHtml(p, isMe) {
   const sc = showcaseOf(p);
   const slots = Array.from({ length: 5 }, (_, i) => sc[i] ? badgeHtml(sc[i]) : `<span class="bdg empty"><span class="bdg-e">＋</span></span>`).join('');
-  return `<div class="panel vitrina"><h4>Vitrina ${isMe ? `<button class="link small" data-action="edit-vitrina">Editar</button>` : ''}</h4>
+  return `<div class="vitrina">${isMe ? `<button class="vit-edit" data-action="edit-vitrina" aria-label="Editar vitrina">${I.edit}</button>` : ''}
     <a class="vit" href="#/logros/${esc(p.username)}">${slots}</a>
-    <a class="vit-more" href="#/logros/${esc(p.username)}">Ver todos los logros ›</a></div>`;
+</div>`;
 }
 const fmtDay = (t) => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 function peerStats(test) {
@@ -945,13 +931,20 @@ function peerStats(test) {
 function rankCardHtml(uid) {
   const a = achOf(uid), r = a.rank, nx = LG.nextRank(a.points);
   const pct = nx ? ((a.points - r.min) / (nx.min - r.min)) * 100 : 100;
-  const ladder = [...LG.RANKS, r.id === 'maestro' ? LG.MAESTRO : { id: 'secret', name: '???' }];
   return `<div class="rcard rk-${r.id}"><div class="rc-sh">${SHIELD}</div>
-    <div class="rc-m"><small>Rango</small><b>${esc(r.name)}</b><span>${a.points} / ${LG.MAX_POINTS} puntos</span>
-      <div class="rc-bar"><i style="width:${pct}%"></i></div>
-      <small class="muted">${nx ? `Te faltan <b>${nx.min - a.points}</b> para ${esc(nx.name)}` : r.id === 'maestro' ? 'Lo has completado TODO. Leyenda.' : 'Solo queda el rango secreto…'}</small></div></div>
-    <div class="ladder">${ladder.map(x => `<span class="lad rk-${x.id} ${x.id === r.id ? 'on' : ''}">${SHIELD}<small>${esc(x.name)}</small></span>`).join('')}</div>`;
+    <div class="rc-m"><b>${esc(r.name)}</b><div class="rc-bar"><i style="width:${pct}%"></i></div>
+      <small>${a.points} pts${nx ? ` · ${nx.min - a.points} para ${esc(nx.name)}` : ''}</small></div>
+    <button class="rc-info" data-action="rank-info" aria-label="Cómo funcionan los rangos">?</button></div>`;
 }
+function rankInfo() {
+  const s = sheet(`<h3>Rangos</h3>
+    <p class="small muted">Estrella de reto = 1 pt · Legendario = 5 pts · Individual = 1 pt</p>
+    <ol class="rank-list">${LG.RANKS.map((r, i) => `<li><span class="rk rk-${r.id}">${SHIELD}</span><b>${esc(r.name)}</b><small>${r.min}${LG.RANKS[i + 1] ? `–${LG.RANKS[i + 1].min - 1}` : '+'} pts</small></li>`).join('')}
+      <li><span class="rk rk-secret">${SHIELD}</span><b>???</b><small>secreto</small></li></ol>
+    <div class="sheet-btns"><button class="btn ghost" data-r="x">Vale</button></div>`);
+  s.el.addEventListener('click', e => { if (e.target.closest('[data-r]')) s.close(); });
+}
+
 // ---------- Pantalla de Logros (menú inferior) ----------
 const pctTo = (v, from, to) => Math.max(0, Math.min(100, ((v - from) / (to - from)) * 100));
 function retoProgress(r, x) {
@@ -967,85 +960,62 @@ async function viewLogros(username) {
   const p = isMe ? S.me : (S.profiles.find(x => x.username === username) || await S.api.getProfile(username));
   if (!p) { view().innerHTML = empty('🤷', 'Este perfil no existe'); return; }
   const a = achOf(p.id);
-  const stars = LG.RETOS.reduce((s, r) => s + a.retos[r.key].stars, 0);
-  const legN = LG.LEGENDS.filter(l => a.legends[l.key]).length, sinN = LG.SINGLES.filter(x => a.singles[x.key]).length;
-  const legends = LG.LEGENDS.map(l => { const t = a.legends[l.key];
-    return `<a class="ltile legend ${t ? 'got' : ''}" href="${logroHref('l-' + l.key, p)}"><span class="lt-e">${l.e}</span><b>${esc(l.name)}</b>${starsTxt(t ? 5 : 0, 5)}
-      <small>${t ? '✔ ' + fmtDay(t) : esc(l.desc)}</small></a>`; }).join('');
+  const tile = (code, e, name, cls, extra) => `<a class="ltile ${cls}" href="${logroHref(code, p)}"><span class="lt-e">${e}</span><b>${esc(name)}</b>${extra}</a>`;
+  const legends = LG.LEGENDS.map(l => tile('l-' + l.key, l.e, l.name, 'legend ' + (a.legends[l.key] ? 'got' : ''), starsTxt(a.legends[l.key] ? 5 : 0, 5))).join('');
   const retos = LG.RETOS.map(r => { const x = a.retos[r.key], pr = retoProgress(r, x);
-    return `<a class="ltile ${x.stars ? 'got s' + x.stars : ''}" href="${logroHref('r-' + r.key, p)}"><span class="lt-e">${r.e}</span><b>${esc(r.name)}</b>${starsTxt(x.stars)}
-      <small>${pr.next ? `${esc(LG.fmtValue(r, x.value))} / ${esc(LG.fmtValue(r, pr.next))}` : '¡Completado!'}</small>
-      <span class="rt-bar"><i style="width:${pr.pct}%"></i></span></a>`; }).join('');
-  const singles = LG.SINGLES.map(x => { const t = a.singles[x.key];
-    return `<a class="ltile single ${t ? 'got' : ''}" href="${logroHref('s-' + x.key, p)}"><span class="lt-e">${x.e}</span><b>${esc(x.name)}</b>
-      <small>${t ? '✔ ' + fmtDay(t) : 'Pendiente'}</small></a>`; }).join('');
+    return tile('r-' + r.key, r.e, r.name, x.stars ? 'got s' + x.stars : '', `${starsTxt(x.stars)}<span class="rt-bar"><i style="width:${pr.pct}%"></i></span>`); }).join('');
+  const singles = LG.SINGLES.map(x => tile('s-' + x.key, x.e, x.name, 'single ' + (a.singles[x.key] ? 'got' : ''), '')).join('');
   const evb = EV.eventBadges(p.id, S.ev);
   view().innerHTML = `<section class="logros-pg">
-    ${isMe ? '<h1 class="page-h">Logros</h1>' : `<a class="who lg-who" href="#/u/${esc(p.username)}">${avatarHtml(p, 40)}<span><b>${esc(p.display_name)}</b><small>Ver perfil</small></span></a>`}
+    ${isMe ? '<h1 class="page-h">Logros</h1>' : `<a class="who lg-who" href="#/u/${esc(p.username)}">${avatarHtml(p, 36)}<span><b>${esc(p.display_name)}</b></span></a>`}
     ${rankCardHtml(p.id)}
-    <details class="panel howrank"><summary>¿Cómo funcionan los rangos?</summary>
-      <p class="small">Cada logro da puntos: <b>1 por estrella</b> en los retos, <b>5</b> por cada legendario y <b>1</b> por cada individual. En total hay ${LG.MAX_POINTS} puntos.</p>
-      <ul class="small rules">${LG.RANKS.map((r, i) => `<li><span class="rk rk-${r.id}">${SHIELD}</span> <b>${esc(r.name)}</b> (${esc(r.metal)}): ${r.min}${LG.RANKS[i + 1] ? `–${LG.RANKS[i + 1].min - 1}` : `–${LG.MAX_POINTS - 1}`} puntos</li>`).join('')}
-        <li><span class="rk rk-secret">${SHIELD}</span> <b>???</b>: es un rango secreto…</li></ul>
-      <p class="small muted">Los eventos (como la Navidad) dan insignias, pero no suman puntos de rango.</p></details>
-    <div class="lsum"><div><b>${stars}<small>/${LG.RETOS.length * 4}</small></b><span>Estrellas</span></div><div><b>${legN}<small>/${LG.LEGENDS.length}</small></b><span>Legendarios</span></div><div><b>${sinN}<small>/${LG.SINGLES.length}</small></b><span>Individuales</span></div></div>
-    <h3 class="sec-h">🏆 Legendarios <small class="muted">· 5 estrellas de golpe</small></h3><div class="lgrid">${legends}</div>
-    <h3 class="sec-h">⭐ Retos <small class="muted">· 4 niveles cada uno</small></h3><div class="lgrid">${retos}</div>
-    <h3 class="sec-h">Individuales</h3><div class="lgrid three">${singles}</div>
-    <h3 class="sec-h">Eventos</h3>${evb.length ? `<a class="vit" href="#/navidad">${evb.map(b => badgeHtml(b)).join('')}</a>`
-      : `<a class="evb mini" href="#/navidad"><span>🎄</span><span><b>${esc(EV.NAVIDAD.name)}</b><small>Del 24 de diciembre al 1 de enero</small></span><span class="rb-cta">Ver ›</span></a>`}
+    <h3 class="sec-h">Legendarios</h3><div class="lgrid two">${legends}</div>
+    <h3 class="sec-h">Retos</h3><div class="lgrid">${retos}</div>
+    <h3 class="sec-h">Individuales</h3><div class="lgrid">${singles}</div>
+    ${evb.length ? `<h3 class="sec-h">Eventos</h3><a class="vit" href="#/navidad">${evb.map(b => badgeHtml(b)).join('')}</a>` : ''}
   </section>`;
 }
 async function viewLogro(code, username) {
-  setTab(''); setHeader({ back: true, title: 'Logro' });
+  setTab(''); setHeader({ back: true, title: '' });
   view().innerHTML = loading();
   await loadWorld().catch(() => {});
   const p = !username ? S.me : (S.profiles.find(x => x.username === username) || await S.api.getProfile(username));
   const [kind, key] = code.split('-');
   const def = (kind === 'r' ? LG.RETOS : kind === 'l' ? LG.LEGENDS : LG.SINGLES).find(x => x.key === key);
   if (!p || !def) { view().innerHTML = empty('🤷', 'Este logro no existe'); return; }
-  const a = achOf(p.id), isMe = p.id === S.me.id, who = isMe ? 'Tu' : `${esc(p.display_name)}:`;
+  const a = achOf(p.id), isMe = p.id === S.me.id;
   const peers = S.profiles.map(q => ({ q, a: achOf(q.id) }));
-  let hero = '', progress = '', levels = '', pena = '';
+  let top = '', body = '', got;
   if (kind === 'r') {
-    const x = a.retos[key], pr = retoProgress(def, x);
-    hero = `<div class="lh-st">${starsTxt(x.stars)}</div><p class="lh-s">${x.stars ? `Nivel ${x.stars} de 4` : 'Aún sin estrellas'}${x.extra ? ` · ${esc(x.extra)}` : ''}</p>`;
-    progress = `<div class="panel"><h4>${isMe ? 'Tu progreso' : `Progreso de ${esc(p.display_name)}`}</h4>
-      <div class="lprog"><b>${esc(LG.fmtValue(def, x.value))}</b>${pr.next ? `<span>de ${esc(LG.fmtValue(def, pr.next))} para ${'★'.repeat(x.stars + 1)}</span>` : '<span>¡Todas las estrellas!</span>'}</div>
+    const x = a.retos[key], pr = retoProgress(def, x); got = x.stars;
+    top = `${starsTxt(x.stars)}
+      <div class="lprog"><b>${esc(LG.fmtValue(def, x.value))}</b>${pr.next ? `<span>/ ${esc(LG.fmtValue(def, pr.next))}</span>` : ''}</div>
       <div class="rc-bar big"><i style="width:${pr.pct}%"></i></div>
-      ${pr.next && !def.fmt ? `<p class="small muted">${isMe ? 'Te faltan' : 'Le faltan'} <b>${pr.next - x.value}</b> para la siguiente estrella.</p>` : ''}</div>`;
-    levels = `<div class="panel"><h4>Niveles</h4><ol class="lvls">${def.levels.map((l, i) => { const n = peers.filter(y => y.a.retos[key].dates[i]).length;
-      return `<li class="${x.dates[i] ? 'got' : ''}"><b>${'★'.repeat(i + 1)}</b><span>${esc(LG.fmtValue(def, l))}</span>
-        <small>${x.dates[i] ? '✔ ' + fmtDay(x.dates[i]) : '🔒'} · ${n ? `${n} de la peña` : 'nadie aún'}</small></li>`; }).join('')}</ol></div>`;
-    const rows = peers.map(y => ({ ...y, v: y.a.retos[key].value, s: y.a.retos[key].stars })).sort((m, n) => n.v - m.v);
-    const first = peers.map(y => ({ q: y.q, t: y.a.retos[key].dates[0] })).filter(y => y.t).sort((m, n) => m.t - n.t)[0];
-    pena = `<div class="panel"><h4>En la peña</h4><ol class="board">${rows.map((y, i) => `<li class="${y.q.id === p.id ? 'me' : ''} ${y.v ? '' : 'dim'}">
-      <span class="pos">${i + 1}</span><a href="#/u/${esc(y.q.username)}" class="b-who">${avatarHtml(y.q, 30)}<span><b>${esc(y.q.display_name)}</b>${starsTxt(y.s)}</span></a>
-      <span class="b-val">${esc(LG.fmtValue(def, y.v))}</span></li>`).join('')}</ol>
-      ${first ? `<p class="small muted center">El primero en conseguir ★ fue <b>${esc(first.q.display_name)}</b> (${fmtDay(first.t)})</p>` : ''}</div>`;
+      ${x.extra ? `<small class="muted">${esc(x.extra)}</small>` : ''}
+      <div class="lv-row">${def.levels.map((l, i) => `<span class="lv ${x.dates[i] ? 'on' : ''}"><b>${'★'.repeat(i + 1)}</b>${esc(LG.fmtValue(def, l))}</span>`).join('')}</div>`;
+    const rows = peers.map(y => ({ ...y, v: y.a.retos[key].value, s: y.a.retos[key].stars })).filter(y => y.v).sort((m, n) => n.v - m.v);
+    body = rows.length ? `<div class="panel"><h4>La peña</h4><ol class="board">${rows.map((y, i) => `<li class="${y.q.id === p.id ? 'me' : ''}">
+      <span class="pos">${i + 1}</span><a href="#/u/${esc(y.q.username)}" class="b-who">${avatarHtml(y.q, 28)}<span><b>${esc(y.q.display_name)}</b></span></a>
+      <span class="b-val">${starsTxt(y.s)} ${esc(LG.fmtValue(def, y.v))}</span></li>`).join('')}</ol></div>` : '';
   } else {
     const get = (y) => (kind === 'l' ? y.legends : y.singles)[key];
-    const t = get(a);
-    hero = `${kind === 'l' ? `<div class="lh-st">${starsTxt(t ? 5 : 0, 5)}</div>` : ''}<p class="lh-s">${t ? `✔ Conseguido el ${fmtDay(t)}` : 'Todavía no conseguido'}</p>`;
+    got = get(a);
+    top = `${kind === 'l' ? starsTxt(got ? 5 : 0, 5) : ''}<p class="lh-s">${got ? `✔ ${fmtDay(got)}` : 'Pendiente'}</p>`;
     const have = peers.filter(y => get(y.a)).sort((m, n) => get(m.a) - get(n.a));
-    pena = `<div class="panel"><h4>En la peña <span class="muted">· ${have.length} de ${S.profiles.length}</span></h4>
-      ${have.length ? `<ol class="board">${have.map((y, i) => `<li class="${y.q.id === p.id ? 'me' : ''}"><span class="pos">${i === 0 ? '🥇' : i + 1}</span>
-        <a href="#/u/${esc(y.q.username)}" class="b-who">${avatarHtml(y.q, 30)}<span><b>${esc(y.q.display_name)}</b><small class="muted">${fmtDay(get(y.a))}</small></span></a><span></span></li>`).join('')}</ol>`
-        : `<p class="muted small">Nadie lo tiene todavía. ¿Serás el primero?</p>`}</div>`;
+    body = have.length ? `<div class="panel"><h4>Lo tienen <span class="muted">· ${have.length}/${S.profiles.length}</span></h4>
+      <div class="holders">${have.map(y => `<a href="#/u/${esc(y.q.username)}" title="${esc(y.q.display_name)}">${avatarHtml(y.q, 36)}</a>`).join('')}</div></div>` : '';
     if (key === 'escorpion') { const ep = S.settings.escorpion_place_id != null ? placeById(S.settings.escorpion_place_id) : null;
-      if (ep) progress = `<a class="btn ghost" href="#/s/${esc(ep.id)}">📍 Ver el Escorpión</a>`; }
-    if (key === 'santificado' && S.me.is_admin) progress = `<a class="btn ghost" href="#/admin">😇 Darlo desde el Panel de admin</a>`;
+      if (ep) body += `<a class="btn ghost" href="#/s/${esc(ep.id)}">📍 Ver el Escorpión</a>`; }
+    if (key === 'santificado' && S.me.is_admin) body += `<a class="btn ghost" href="#/admin">😇 Darlo desde el Panel</a>`;
   }
-  const pts = kind === 'r' ? '1 punto por cada estrella (hasta 4)' : kind === 'l' ? '5 puntos de rango' : '1 punto de rango';
   view().innerHTML = `<section class="logro">
-    <div class="lhero ${kind === 'l' ? 'legend' : ''} ${(kind === 'r' ? a.retos[key].stars : (kind === 'l' ? a.legends : a.singles)[key]) ? 'got' : ''}">
-      <span class="lh-e">${def.e}</span><h1>${esc(def.name)}</h1>${hero}
-      ${!isMe ? `<small class="muted">Viendo a ${esc(p.display_name)}</small>` : ''}</div>
-    <div class="panel"><h4>Cómo se consigue</h4><p class="how">${esc(LG.HOW[key] || def.desc)}</p>
-      <p class="small muted">${kind === 'l' ? '🏆 Logro legendario' : kind === 's' ? 'Logro individual' : 'Reto con estrellas'} · vale ${pts}.</p></div>
-    ${progress}${levels}${pena}
+    <div class="lhero ${kind === 'l' ? 'legend' : ''} ${got ? 'got' : ''}">
+      <span class="lh-e">${def.e}</span><h1>${esc(def.name)}</h1>
+      <p class="how">${esc(LG.HOW[key] || def.desc)}</p>
+      ${top}
+      ${!isMe ? `<small class="muted lh-who">${avatarHtml(p, 18)} ${esc(p.display_name)}</small>` : ''}</div>
+    ${body}
   </section>`;
-  void who;
 }
 function editVitrina() {
   const all = allBadges(S.me.id).sort((a, b) => b.score - a.score);
@@ -1206,43 +1176,39 @@ async function viewAdmin() {
 const ESC_POS = { lat: LG.ESCORPION.lat, lng: LG.ESCORPION.lng };
 
 // ---------- Evento de Navidad ----------
-function eventBanner() {
-  const st = S.ev; if (!st) return '';
-  if (st.status === 'done' && new Date() >= st.ev.reyes) return '';
-  const max = st.ev.levels[st.ev.levels.length - 1], pct = Math.min(100, (st.total / max) * 100);
-  const sub = st.status === 'soon' ? `Empieza en ${EV.countdown(st.ev.start)} · del 24 dic al 1 ene`
-    : st.status === 'live' ? `${st.total} bebidas · nivel ${st.level}/5 · quedan ${EV.countdown(st.ev.end)}` : `¡Terminado! ${st.total} bebidas · nivel ${st.level}`;
-  return `<a class="evb" href="#/navidad"><div class="evb-h"><span class="evb-e">🎄</span><span><b>${esc(st.ev.name)}</b><small>${sub}</small></span><span class="rb-cta">Ver ›</span></div>
-    ${st.status !== 'soon' ? `<div class="evbar"><i style="width:${pct}%"></i>${st.ev.levels.map((l, i) => `<em class="${st.level > i ? 'on' : ''}" style="left:${(l / max) * 100}%"></em>`).join('')}</div>` : ''}</a>`;
+function eventBanner() { return ''; }
+function quickBar() {
+  const st = S.ev; let ev = '';
+  if (st && !(st.status === 'done' && new Date() >= st.ev.reyes)) {
+    const max = st.ev.levels[st.ev.levels.length - 1];
+    const sub = st.status === 'soon' ? EV.countdown(st.ev.start) : st.status === 'live' ? `${st.total}/${max}` : `Nivel ${st.level}`;
+    ev = `<a class="qpill ev" href="#/navidad"><span>🎄</span><b>Navidad</b><small>${sub}</small></a>`;
+  }
+  const r = S.outing ? `<a class="qpill live" href="#/ronda"><span class="rb-dot"></span><b>En ronda</b><small>${RD.fmtDur(RD.outingStats(S.outing).mins)}</small></a>`
+    : `<button class="qpill" data-action="go-ronda">${I.map}<b>Empezar ronda</b></button>`;
+  return `<div class="qbar">${r}${ev}</div>`;
 }
 async function viewNavidad() {
-  setTab(''); setHeader({ back: true, title: EV.NAVIDAD.name });
+  setTab(''); setHeader({ back: true, title: '' });
   view().innerHTML = loading();
   const { settings } = await loadWorld();
   const st = S.ev, ev = st.ev, max = ev.levels[ev.levels.length - 1];
   const prize = settings[ev.id + '_premio'];
-  const myIdx = st.board.findIndex(b => b.uid === S.me.id);
-  const rows = S.profiles.map(p => st.board.find(b => b.uid === p.id) || { uid: p.id, n: 0, profile: p })
-    .sort((a, b) => b.n - a.n || (a.at || Infinity) - (b.at || Infinity));
   view().innerHTML = `<section class="navidad">
     <div class="nv-hero"><div class="snow"></div><span class="nv-e">🎄</span><h1>${esc(ev.name)}</h1>
-      <p>Del 24 de diciembre al 1 de enero · reto de toda la peña</p>
-      <p class="nv-st">${st.status === 'soon' ? `Empieza en <b>${EV.countdown(ev.start)}</b>` : st.status === 'live' ? `Quedan <b>${EV.countdown(ev.end)}</b>` : '¡Terminado!'}</p></div>
-    <div class="nv-total"><b>${st.total}</b><small>bebidas entre todos${st.next ? ` · faltan <b>${st.next - st.total}</b> para el nivel ${st.level + 1}` : ' · ¡nivel máximo!'}</small></div>
+      <p>24 dic – 1 ene · ${st.status === 'soon' ? `empieza en <b>${EV.countdown(ev.start)}</b>` : st.status === 'live' ? `quedan <b>${EV.countdown(ev.end)}</b>` : '<b>terminado</b>'}</p></div>
+    <div class="nv-total"><b>${st.total}</b><small>${st.next ? `de ${st.next} para el nivel ${st.level + 1}` : '¡nivel máximo!'}</small></div>
     <div class="nv-bar"><div class="evbar big"><i style="width:${Math.min(100, (st.total / max) * 100)}%"></i></div>
       <div class="balls">${ev.levels.map((l, i) => `<span class="ball b${i + 1} ${st.level > i ? 'on' : ''}"><b>${l}</b></span>`).join('')}</div></div>
     <div class="panel"><h4>Recompensas</h4><ol class="rewards">${EV.REWARDS.map((r, i) => `<li class="${st.level > i ? 'got' : ''}"><span class="ball b${i + 1} ${st.level > i ? 'on' : ''}"><b>${ev.levels[i]}</b></span><span>${esc(r)}</span></li>`).join('')}</ol>
-      <p class="small muted">Para llevártelas tienes que aportar al menos ${ev.minAport} bebidas. Son acumulativas.</p>
-      <h4 class="mt">Podio de aportaciones</h4><ol class="rewards">${EV.PODIUM.map(p => `<li><span class="pod">${p.e}</span><span><b>${p.title}</b> · ${esc(p.deco)} hasta el próximo evento</span></li>`).join('')}</ol></div>
-    ${prize ? `<div class="panel prize"><h4>🎁 Premio de verdad</h4><p>${esc(prize)}</p></div>` : ''}
-    <div class="panel"><h4>Ranking de aportaciones</h4>
-      <ol class="board">${rows.map((b, i) => `<li class="${b.uid === S.me.id ? 'me' : ''} ${b.n ? '' : 'dim'}"><span class="pos ${i < 3 && b.n ? 'p' + i : ''}">${i < 3 && b.n ? EV.PODIUM[i].e : i + 1}</span>
-        <a href="#/u/${esc(b.profile.username)}" class="b-who">${avatarHtml(b.profile, 32)}<span><b>${esc(b.profile.display_name)}</b>${b.n && b.n < ev.minAport ? `<small class="muted">le faltan ${ev.minAport - b.n} para recompensas</small>` : ''}</span></a>
-        <span class="b-val">${b.n}</span></li>`).join('')}</ol>
-      ${myIdx < 0 && st.status === 'live' ? `<p class="small center">Aún no has aportado. ¡Apunta algo! 🍻</p>` : ''}</div>
-    ${st.recent.length ? `<div class="panel"><h4>Últimas que han sumado</h4><div class="grid">${st.recent.map(r => `<a href="#/d/${esc(r.id)}">${media(r, true)}</a>`).join('')}</div></div>` : ''}
-    <div class="panel"><h4>Reglas</h4><ul class="small rules"><li>Cuenta todo menos el tipo «Otro».</li><li>La bebida tiene que llevar foto.</li>
-      <li>Entre dos bebidas de la misma persona tienen que pasar al menos 10 minutos.</li><li>Las recompensas del evento no suman puntos de rango.</li></ul></div>
+      <div class="pod-row">${EV.PODIUM.map(p => `<span>${p.e}<b>${p.title}</b></span>`).join('')}</div></div>
+    ${prize ? `<div class="panel prize"><h4>🎁 Premio</h4><p>${esc(prize)}</p></div>` : ''}
+    ${st.board.length ? `<div class="panel"><h4>Aportaciones</h4>
+      <ol class="board">${st.board.map((b, i) => `<li class="${b.uid === S.me.id ? 'me' : ''}"><span class="pos">${i < 3 ? EV.PODIUM[i].e : i + 1}</span>
+        <a href="#/u/${esc(b.profile.username)}" class="b-who">${avatarHtml(b.profile, 30)}<span><b>${esc(b.profile.display_name)}</b></span></a>
+        <span class="b-val">${b.n}</span></li>`).join('')}</ol></div>` : ''}
+    ${st.recent.length ? `<div class="grid nv-grid">${st.recent.map(r => `<a href="#/d/${esc(r.id)}">${media(r, true)}</a>`).join('')}</div>` : ''}
+    <p class="nv-rules">Cuenta todo menos «Otro», con foto y 10 min entre bebidas. Mínimo ${ev.minAport} para llevarte las recompensas.</p>
     ${st.status === 'done' ? `<button class="btn primary big" data-action="share-event">Compartir resumen</button>` : ''}
   </section>`;
 }
@@ -1320,6 +1286,7 @@ document.addEventListener('click', async (e) => {
     if (!await confirmSheet('¿Borrar esta ronda? Las bebidas se quedan, solo se borra la ruta.')) return;
     try { await S.api.deleteOuting(a.dataset.id); invalidate(); toast('Ronda borrada'); go('#/feed'); } catch (err) { toast(errMsg(err), 'err'); }
   }
+  else if (act === 'rank-info') rankInfo();
   else if (act === 'edit-vitrina') { e.stopPropagation(); editVitrina(); }
   else if (act === 'share-event') {
     a.disabled = true;
