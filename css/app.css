@@ -682,3 +682,69 @@ a.vit { color: inherit; }
 .logro .btn { display: flex; margin: 0 16px 12px; }
 .logro .board .b-who > span:not(.av) { gap: 2px; }
 .logro .board .stars { font-size: 11px; }
+
+/* ================= Limpieza: menos cajas, más aire ================= */
+/* Inicio: barra rápida en una línea */
+.qbar { display: flex; gap: 8px; margin: 12px 12px 4px; }
+.qpill { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; padding: 0 14px; border-radius: 14px;
+  background: var(--s1); border: 1px solid var(--line); color: var(--tx); font-size: 14px; white-space: nowrap; }
+.qpill svg { width: 18px; height: 18px; color: var(--amber); flex: none; }
+.qpill b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.qpill small { margin-left: auto; color: var(--mu); font-size: 12px; font-weight: 600; }
+.qpill.ev { background: linear-gradient(120deg, #123a2a, var(--s1)); border-color: #2f6b4f; }
+.qpill.live { border-color: rgba(46,196,182,.5); background: rgba(46,196,182,.10); }
+.qpill .rb-dot { flex: none; }
+/* Perfil */
+.vitrina { position: relative; margin: 0 16px 14px; }
+.vit-edit { position: absolute; top: -30px; right: 0; width: 30px; height: 30px; display: grid; place-items: center; color: var(--mu); }
+.vit-edit svg { width: 16px; height: 16px; }
+.drow .dmain small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Tarjeta de rango compacta */
+.rcard { padding: 12px 14px; gap: 12px; margin: 4px 16px 6px; }
+.rc-sh { width: 42px; height: 42px; }
+.rc-m > b { font-size: 22px; }
+.rc-m small { font-size: 12px; color: var(--mu); }
+.rc-bar { margin: 4px 0 2px; }
+.rc-info { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); color: var(--mu); font-weight: 800; align-self: flex-start; }
+.rank-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.rank-list li { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--s2); }
+.rank-list .rk svg { width: 20px; height: 20px; }
+.rank-list small { color: var(--mu); }
+/* Cuadrícula de logros: solo icono, nombre y estrellas */
+.lgrid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lgrid.two { grid-template-columns: repeat(2, 1fr); }
+.ltile { padding: 12px 6px 10px; gap: 4px; border-radius: 14px; }
+.lt-e { font-size: 28px; }
+.ltile b { font-size: 11.5px; font-weight: 700; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ltile .stars { font-size: 10px; }
+.ltile .rt-bar { height: 3px; width: 70%; margin-top: 2px; }
+.sec-h { margin: 18px 16px 8px; font-size: 13px; font-weight: 700; color: var(--mu); text-transform: uppercase; letter-spacing: .06em; }
+.lg-who { padding: 4px 16px 10px; }
+/* Detalle de logro: todo en la cabecera */
+.lhero { padding: 22px 18px 18px; }
+.lhero h1 { font-size: 24px; margin: 4px 0 6px; }
+.lhero .how { font-size: 14px; color: var(--mu); margin: 0 auto 12px; max-width: 300px; line-height: 1.4; }
+.lhero .stars { font-size: 20px; letter-spacing: 2px; }
+.lhero .lprog { justify-content: center; margin: 10px 0 6px; }
+.lhero .lprog b { font-size: 34px; }
+.lhero .rc-bar.big { max-width: 260px; margin: 0 auto 4px; }
+.lv-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 14px; }
+.lv { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 10px; background: var(--s2); color: var(--mu); font-size: 13px; font-weight: 700; }
+.lv b { color: #3a424c; font-size: 10px; letter-spacing: -1px; }
+.lv.on { color: var(--tx); background: color-mix(in srgb, #FFD24A 14%, var(--s2)); }
+.lv.on b { color: #FFD24A; }
+.lh-who { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; }
+.logro .board .b-val { font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.logro .board .b-val .stars { font-size: 10px; }
+.holders { justify-content: flex-start; gap: 6px; }
+/* Navidad más ligera */
+.nv-hero { padding: 18px 16px; }
+.nv-e { font-size: 44px; }
+.nv-hero h1 { font-size: 24px; }
+.nv-total > b { font-size: 52px; }
+.rewards li { font-size: 13.5px; }
+.pod-row { display: flex; justify-content: space-around; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pod-row span { display: flex; flex-direction: column; align-items: center; font-size: 22px; }
+.pod-row b { font-size: 12px; color: var(--mu); font-weight: 700; }
+.nv-grid { margin: 0 16px 12px; border-radius: 14px; overflow: hidden; }
+.nv-rules { margin: 4px 24px 18px; text-align: center; font-size: 12px; color: var(--mu); }
