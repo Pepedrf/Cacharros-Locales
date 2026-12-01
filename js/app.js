@@ -1224,6 +1224,7 @@ const routes = [
 async function route() {
   if (!S.me || !$('#view')) return;
   S.cleanup?.(); S.cleanup = null;
+  $$('.sheet-wrap').forEach(e => e.remove());
   const h = location.hash || '#/feed';
   updatePill();
   const r = routes.find(([re]) => re.test(h));
