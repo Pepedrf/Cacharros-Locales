@@ -37,6 +37,30 @@ export const SINGLES = [
   { key: 'campanadas', e: '🔔', name: 'Campanadas', desc: 'Apuntar algo el 1 de enero' },
   { key: 'triplete', e: '🎯', name: 'Triplete', desc: 'Beber viernes, sábado y domingo del mismo fin de semana' },
 ];
+// Explicación larga de cada logro (pantalla de detalle)
+export const HOW = {
+ "barril": "Sal de ronda (botón «Empezar ronda» en Inicio) y apunta cada cerveza. Cuenta tu mejor ronda: las cervezas que apuntaste en una misma ronda. Cada una tiene que llevar foto y entre una y otra deben pasar al menos 10 minutos; si apuntas dos seguidas, solo cuenta una.",
+ "refrigerios": "Sal de ronda y apunta cada cacharro. Cuenta tu mejor ronda: los cacharros que apuntaste en una misma ronda. Cada uno tiene que llevar foto y entre uno y otro deben pasar al menos 10 minutos.",
+ "socio": "Cuenta las bebidas que llevas en tu bar más visitado, sumando todas las que hayas apuntado allí desde siempre. El nombre del bar aparece en el logro.",
+ "turista": "Cada sitio distinto en el que apuntes algo suma uno, para siempre. Bares, terrazas o la casa de un amigo cuentan igual.",
+ "erasmus": "Cuenta los países en los que has apuntado alguna bebida, España incluida. La primera estrella llega la primera vez que bebes fuera.",
+ "coleccionista": "En una misma ronda, apunta tipos de bebida distintos: cerveza, cacharro, vino, cóctel y chupito. Cuenta tu ronda más variada. El tipo «Otro» no suma.",
+ "maratoniano": "Los kilómetros que marca el GPS durante una ronda, de bar en bar. Cuenta tu ronda más larga, que tiene que tener al menos 3 bebidas.",
+ "cierra": "La hora más tardía a la que has apuntado algo dentro de una ronda empezada la noche anterior. Si a las 6:20 sigues apuntando, ya tienes dos estrellas. El tipo «Otro» no vale.",
+ "rondero": "Cuántas rondas de bares has terminado con al menos una bebida apuntada.",
+ "saltabares": "En una misma ronda, cuántos sitios distintos has pisado. Cuenta tu mejor ronda.",
+ "aguante": "Lo que dura una ronda, desde que la empiezas hasta que la terminas. Cuenta la más larga, que tiene que tener al menos 3 bebidas.",
+ "cacharrero": "Todos los cacharros que has apuntado desde que usas la app.",
+ "cervecero": "Todas las cervezas que has apuntado desde que usas la app.",
+ "explorador": "Suma cada vez que eres el primero de la peña en apuntar algo en un sitio donde nadie había apuntado antes.",
+ "constante": "Fines de semana seguidos en los que has apuntado algo (viernes, sábado o domingo; la madrugada cuenta para la noche anterior). Cuenta tu mejor racha.",
+ "critico": "Bebidas a las que les has escrito una reseña al apuntarlas.",
+ "escorpion": "Apunta una cerveza en el Escorpión (calle Maestro José Navarro, Las Torres de Cotillas).",
+ "santificado": "Bébete una birra con el Santos, leyenda viva del pueblo. Como el Santos no usa la app, este logro lo concede el admin.",
+ "bautizo": "Se consigue al apuntar tu primera bebida en la app.",
+ "campanadas": "Apunta cualquier cosa el 1 de enero, a cualquier hora.",
+ "triplete": "Apunta algo el viernes, el sábado y el domingo del mismo fin de semana. La madrugada cuenta para la noche anterior."
+};
 export const MAX_POINTS = RETOS.length * 4 + LEGENDS.length * 5 + SINGLES.length;
 export const RANKS = [
   { id: 'abstemio', name: 'Abstemio', min: 0, metal: 'Bronce' },

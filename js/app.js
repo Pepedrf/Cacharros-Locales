@@ -31,6 +31,7 @@ const I = {
   x: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   image: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>'),
   map: svg('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>'),
+  medal: svg('<circle cx="12" cy="15" r="5.5"/><path d="M8.6 10.6 5.5 3h4.2L12 8l2.3-5h4.2l-3.1 7.6"/><path d="m12 12.6.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3Z"/>'),
   shield: svg('<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'),
 };
 const LOGO = `<svg class="logo-glass" viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 9h15l-1.9 17.2A2 2 0 0 1 19.6 28h-7.2a2 2 0 0 1-2-1.8L8.5 9Z" fill="#FFB000"/><path d="M11 14h10M11.6 19h8.8" stroke="#0F1114" stroke-opacity=".25" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 9.5C6.4 9.5 6 8.6 6 7.8 6 6.3 7.3 5 9 5c.7-1.5 2.2-2.5 4-2.5 1.3 0 2.5.5 3.3 1.4A4 4 0 0 1 19 3c1.9 0 3.4 1.2 3.9 2.8 1.7.1 3.1 1.1 3.1 2.4 0 .8-.6 1.3-1.5 1.3h-17Z" fill="#FFF6E0"/></svg>`;
@@ -74,7 +75,7 @@ function renderNav() {
     <a href="#/feed" data-tab="feed">${I.home}<span>Inicio</span></a>
     <a href="#/ranking" data-tab="ranking">${I.trophy}<span>Ranking</span></a>
     <a href="#/new" data-tab="new" class="nav-plus" aria-label="Apuntar ronda">${I.plus}</a>
-    <a href="#/pena" data-tab="pena">${I.users}<span>Peña</span></a>
+    <a href="#/logros" data-tab="logros">${I.medal}<span>Logros</span></a>
     <a href="#/u/${esc(S.me.username)}" data-tab="me">${avatarHtml(S.me, 24)}<span>Yo</span></a>`;
 }
 function setTab(tab) { $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab)); }
@@ -564,7 +565,7 @@ async function viewProfile(username) {
   if (!p) { view().innerHTML = empty('🤷', 'Este perfil no existe'); return; }
   await loadWorld().catch(() => {});
   const all = (await getRows()).filter(r => r.user_id === p.id);
-  let period = 'all', tab = S.openLogros ? 'logros' : 'diario'; S.openLogros = false;
+  let period = 'all', tab = 'diario';
   const rw = EV.rewardsOf(p.id, S.ev);
 
   const favs = [...all].filter(r => r.rating >= 7).sort((a, b) => b.rating - a.rating || (b.thumb_url ? 1 : 0) - (a.thumb_url ? 1 : 0) || b.drunk_at.localeCompare(a.drunk_at)).slice(0, 4);
@@ -580,13 +581,12 @@ async function viewProfile(username) {
     <div id="pPeriod">${periodChips(period)}</div>
     <div id="pStats"></div>
     ${favs.length ? `<div class="panel"><h4>${isMe ? 'Tus' : 'Sus'} favoritas</h4><div class="favs">${favs.map(r => `<a class="fav" href="#/d/${esc(r.id)}">${media(r, true)}${score(r.rating)}<span>${esc(r.name || TYPE[r.type]?.label || '')}</span></a>`).join('')}</div></div>` : ''}
-    <div class="seg tabs" id="ptabs">${[['diario', 'Diario'], ['fotos', 'Fotos'], ['rondas', 'Rondas'], ['logros', 'Logros']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-ptab="${k}">${l}</button>`).join('')}</div>
+    <div class="seg tabs" id="ptabs">${[['diario', 'Diario'], ['fotos', 'Fotos'], ['rondas', 'Rondas']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-ptab="${k}">${l}</button>`).join('')}</div>
     <div id="pList"></div>
   </section>`;
 
   const paintStats = () => { $('#pStats').innerHTML = statBlock(ST.summarize(ST.since(all, periodSince(period)))); };
   const paintList = () => {
-    if (tab === 'logros') { $('#pList').innerHTML = `<div class="logros">${logrosHtml(p.id)}</div>`; return; }
     if (tab === 'rondas') {
       $('#pList').innerHTML = loading();
       S.api.listOutings({ userId: p.id, limit: 100 }).then(os => {
@@ -617,9 +617,6 @@ async function viewProfile(username) {
     $('#pList').innerHTML = `<div class="diary">${html}</div>`;
   };
   paintStats(); paintList();
-  if (tab === 'logros') setTimeout(() => $('#ptabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  S.profileOpenLogros = () => { tab = 'logros'; $$('[data-ptab]').forEach(b => b.classList.toggle('on', b.dataset.ptab === 'logros')); paintList();
-    $('#ptabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   view().onclick = (e) => {
     const pc = e.target.closest('[data-period]');
     if (pc) { period = pc.dataset.period; $('#pPeriod').innerHTML = periodChips(period); paintStats(); paintList(); }
@@ -638,7 +635,7 @@ const SORTS = [
   { id: 'logros', label: '🏅 Logros', val: u => achOf(u.profile.id).points, fmt: v => `${v} pts` },
 ];
 async function viewRanking() {
-  setTab('ranking'); setHeader({});
+  setTab('ranking'); setHeader({ right: `<a class="icon-btn" href="#/pena" aria-label="La peña">${I.users}</a>` });
   view().innerHTML = loading();
   const [all, outs] = await Promise.all([getRows(), S.api.listOutings({ limit: 300 }).catch(() => []), loadWorld().catch(() => {})]);
   let period = 'month', sort = 'total';
@@ -852,7 +849,7 @@ async function viewOuting(id) {
 
 // ---------- La peña ----------
 async function viewPeople() {
-  setTab('pena'); setHeader({});
+  setTab('ranking'); setHeader({ back: true, title: 'La peña' });
   view().innerHTML = loading();
   const [profiles, rows] = await Promise.all([S.api.listProfiles(), getRows(), loadWorld().catch(() => {})]);
   S.profiles = profiles;
@@ -928,15 +925,16 @@ function showcaseOf(p) {
   return [...chosen, ...rest].slice(0, 5);
 }
 const starsTxt = (n, max = 4) => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(Math.max(0, max - n))}</i></span>`;
-function badgeHtml(b, uid) {
+function badgeHtml(b) {
   const sub = b.stars ? starsTxt(b.stars, b.tier === 'legend' ? 5 : 4) : esc(b.sub || '');
-  return `<button class="bdg t-${b.tier}" data-badge="${esc(b.key)}" data-u="${esc(uid)}"><span class="bdg-e">${b.e}</span><b>${esc(b.name)}</b><small>${sub}</small>${b.sub && b.stars ? `<small class="bdg-x">${esc(b.sub)}</small>` : ''}</button>`;
+  return `<span class="bdg t-${b.tier}"><span class="bdg-e">${b.e}</span><b>${esc(b.name)}</b><small>${sub}</small>${b.sub && b.stars ? `<small class="bdg-x">${esc(b.sub)}</small>` : ''}</span>`;
 }
 function vitrinaHtml(p, isMe) {
   const sc = showcaseOf(p);
-  const slots = Array.from({ length: 5 }, (_, i) => sc[i] ? badgeHtml(sc[i], p.id) : `<span class="bdg empty"><span class="bdg-e">＋</span></span>`).join('');
+  const slots = Array.from({ length: 5 }, (_, i) => sc[i] ? badgeHtml(sc[i]) : `<span class="bdg empty"><span class="bdg-e">＋</span></span>`).join('');
   return `<div class="panel vitrina"><h4>Vitrina ${isMe ? `<button class="link small" data-action="edit-vitrina">Editar</button>` : ''}</h4>
-    <div class="vit" data-action="open-logros">${slots}</div></div>`;
+    <a class="vit" href="#/logros/${esc(p.username)}">${slots}</a>
+    <a class="vit-more" href="#/logros/${esc(p.username)}">Ver todos los logros ›</a></div>`;
 }
 const fmtDay = (t) => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 function peerStats(test) {
@@ -954,54 +952,100 @@ function rankCardHtml(uid) {
       <small class="muted">${nx ? `Te faltan <b>${nx.min - a.points}</b> para ${esc(nx.name)}` : r.id === 'maestro' ? 'Lo has completado TODO. Leyenda.' : 'Solo queda el rango secreto…'}</small></div></div>
     <div class="ladder">${ladder.map(x => `<span class="lad rk-${x.id} ${x.id === r.id ? 'on' : ''}">${SHIELD}<small>${esc(x.name)}</small></span>`).join('')}</div>`;
 }
-function logrosHtml(uid) {
-  const a = achOf(uid);
-  const leg = LG.LEGENDS.map(l => { const t = a.legends[l.key];
-    return `<button class="legend ${t ? 'got' : ''}" data-badge="l:${l.key}" data-u="${esc(uid)}"><span class="lg-e">${l.e}</span>
-      <span class="lg-m"><b>${esc(l.name)}</b><small>${esc(l.desc)}</small>${starsTxt(t ? 5 : 0, 5)}</span></button>`; }).join('');
-  const retos = LG.RETOS.map(r => { const x = a.retos[r.key]; const next = r.levels[x.stars];
-    const prevL = x.stars ? r.levels[x.stars - 1] : 0;
-    const pct = next ? Math.max(0, Math.min(100, ((x.value - prevL) / (next - prevL)) * 100)) : 100;
-    return `<button class="reto ${x.stars ? 'got' : ''}" data-badge="r:${r.key}" data-u="${esc(uid)}"><span class="rt-e">${r.e}</span>
-      <span class="rt-m"><b>${esc(r.name)} ${starsTxt(x.stars)}</b><small>${esc(r.desc)}${r.key === 'socio' && x.extra ? ` · <i>${esc(x.extra)}</i>` : ''}</small>
-      <span class="rt-bar"><i style="width:${pct}%"></i></span></span>
-      <span class="rt-v">${next ? `${esc(LG.fmtValue(r, x.value))}<small>/ ${esc(LG.fmtValue(r, next))}</small>` : '✔'}</span></button>`; }).join('');
-  const singles = LG.SINGLES.map(s => `<button class="single ${a.singles[s.key] ? 'got' : ''}" data-badge="s:${s.key}" data-u="${esc(uid)}"><span>${s.e}</span><b>${esc(s.name)}</b></button>`).join('');
-  const evb = EV.eventBadges(uid, S.ev);
-  return `${rankCardHtml(uid)}
-    <h3 class="sec-h">🏆 Legendarios</h3><div class="legends">${leg}</div>
-    <h3 class="sec-h">⭐ Retos</h3><div class="retos">${retos}</div>
-    <h3 class="sec-h">Individuales</h3><div class="singles">${singles}</div>
-    <h3 class="sec-h">Eventos</h3>${evb.length ? `<div class="vit">${evb.map(b => badgeHtml(b, uid)).join('')}</div>`
-      : `<a class="evb mini" href="#/navidad"><span>🎄</span><span><b>${esc(EV.NAVIDAD.name)}</b><small>Del 24 de diciembre al 1 de enero</small></span><span class="rb-cta">Ver ›</span></a>`}`;
+// ---------- Pantalla de Logros (menú inferior) ----------
+const pctTo = (v, from, to) => Math.max(0, Math.min(100, ((v - from) / (to - from)) * 100));
+function retoProgress(r, x) {
+  const next = r.levels[x.stars], prevL = x.stars ? r.levels[x.stars - 1] : 0;
+  return { next, pct: next ? pctTo(x.value, prevL, next) : 100 };
 }
-function badgeSheet(key, uid) {
-  const [kind, k] = key.split(':'); const a = achOf(uid); const who = profileById(uid);
-  let html = '';
+const logroHref = (code, p) => `#/logro/${code}${p && p.id !== S.me.id ? '/' + encodeURIComponent(p.username) : ''}`;
+async function viewLogros(username) {
+  const isMe = !username || username === S.me.username;
+  setTab(isMe ? 'logros' : ''); setHeader({ back: !isMe, title: isMe ? '' : 'Logros' });
+  view().innerHTML = loading();
+  await loadWorld().catch(() => {});
+  const p = isMe ? S.me : (S.profiles.find(x => x.username === username) || await S.api.getProfile(username));
+  if (!p) { view().innerHTML = empty('🤷', 'Este perfil no existe'); return; }
+  const a = achOf(p.id);
+  const stars = LG.RETOS.reduce((s, r) => s + a.retos[r.key].stars, 0);
+  const legN = LG.LEGENDS.filter(l => a.legends[l.key]).length, sinN = LG.SINGLES.filter(x => a.singles[x.key]).length;
+  const legends = LG.LEGENDS.map(l => { const t = a.legends[l.key];
+    return `<a class="ltile legend ${t ? 'got' : ''}" href="${logroHref('l-' + l.key, p)}"><span class="lt-e">${l.e}</span><b>${esc(l.name)}</b>${starsTxt(t ? 5 : 0, 5)}
+      <small>${t ? '✔ ' + fmtDay(t) : esc(l.desc)}</small></a>`; }).join('');
+  const retos = LG.RETOS.map(r => { const x = a.retos[r.key], pr = retoProgress(r, x);
+    return `<a class="ltile ${x.stars ? 'got s' + x.stars : ''}" href="${logroHref('r-' + r.key, p)}"><span class="lt-e">${r.e}</span><b>${esc(r.name)}</b>${starsTxt(x.stars)}
+      <small>${pr.next ? `${esc(LG.fmtValue(r, x.value))} / ${esc(LG.fmtValue(r, pr.next))}` : '¡Completado!'}</small>
+      <span class="rt-bar"><i style="width:${pr.pct}%"></i></span></a>`; }).join('');
+  const singles = LG.SINGLES.map(x => { const t = a.singles[x.key];
+    return `<a class="ltile single ${t ? 'got' : ''}" href="${logroHref('s-' + x.key, p)}"><span class="lt-e">${x.e}</span><b>${esc(x.name)}</b>
+      <small>${t ? '✔ ' + fmtDay(t) : 'Pendiente'}</small></a>`; }).join('');
+  const evb = EV.eventBadges(p.id, S.ev);
+  view().innerHTML = `<section class="logros-pg">
+    ${isMe ? '<h1 class="page-h">Logros</h1>' : `<a class="who lg-who" href="#/u/${esc(p.username)}">${avatarHtml(p, 40)}<span><b>${esc(p.display_name)}</b><small>Ver perfil</small></span></a>`}
+    ${rankCardHtml(p.id)}
+    <details class="panel howrank"><summary>¿Cómo funcionan los rangos?</summary>
+      <p class="small">Cada logro da puntos: <b>1 por estrella</b> en los retos, <b>5</b> por cada legendario y <b>1</b> por cada individual. En total hay ${LG.MAX_POINTS} puntos.</p>
+      <ul class="small rules">${LG.RANKS.map((r, i) => `<li><span class="rk rk-${r.id}">${SHIELD}</span> <b>${esc(r.name)}</b> (${esc(r.metal)}): ${r.min}${LG.RANKS[i + 1] ? `–${LG.RANKS[i + 1].min - 1}` : `–${LG.MAX_POINTS - 1}`} puntos</li>`).join('')}
+        <li><span class="rk rk-secret">${SHIELD}</span> <b>???</b>: es un rango secreto…</li></ul>
+      <p class="small muted">Los eventos (como la Navidad) dan insignias, pero no suman puntos de rango.</p></details>
+    <div class="lsum"><div><b>${stars}<small>/${LG.RETOS.length * 4}</small></b><span>Estrellas</span></div><div><b>${legN}<small>/${LG.LEGENDS.length}</small></b><span>Legendarios</span></div><div><b>${sinN}<small>/${LG.SINGLES.length}</small></b><span>Individuales</span></div></div>
+    <h3 class="sec-h">🏆 Legendarios <small class="muted">· 5 estrellas de golpe</small></h3><div class="lgrid">${legends}</div>
+    <h3 class="sec-h">⭐ Retos <small class="muted">· 4 niveles cada uno</small></h3><div class="lgrid">${retos}</div>
+    <h3 class="sec-h">Individuales</h3><div class="lgrid three">${singles}</div>
+    <h3 class="sec-h">Eventos</h3>${evb.length ? `<a class="vit" href="#/navidad">${evb.map(b => badgeHtml(b)).join('')}</a>`
+      : `<a class="evb mini" href="#/navidad"><span>🎄</span><span><b>${esc(EV.NAVIDAD.name)}</b><small>Del 24 de diciembre al 1 de enero</small></span><span class="rb-cta">Ver ›</span></a>`}
+  </section>`;
+}
+async function viewLogro(code, username) {
+  setTab(''); setHeader({ back: true, title: 'Logro' });
+  view().innerHTML = loading();
+  await loadWorld().catch(() => {});
+  const p = !username ? S.me : (S.profiles.find(x => x.username === username) || await S.api.getProfile(username));
+  const [kind, key] = code.split('-');
+  const def = (kind === 'r' ? LG.RETOS : kind === 'l' ? LG.LEGENDS : LG.SINGLES).find(x => x.key === key);
+  if (!p || !def) { view().innerHTML = empty('🤷', 'Este logro no existe'); return; }
+  const a = achOf(p.id), isMe = p.id === S.me.id, who = isMe ? 'Tu' : `${esc(p.display_name)}:`;
+  const peers = S.profiles.map(q => ({ q, a: achOf(q.id) }));
+  let hero = '', progress = '', levels = '', pena = '';
   if (kind === 'r') {
-    const r = LG.RETOS.find(x => x.key === k), x = a.retos[k];
-    html = `<div class="bs-h"><span>${r.e}</span><h3>${esc(r.name)}</h3>${starsTxt(x.stars)}</div><p class="muted">${esc(r.desc)}${r.rule ? '. ' + esc(r.rule) : ''}</p>
-      <ol class="lvls">${r.levels.map((l, i) => { const ps = peerStats(y => y.retos[k].dates[i]);
-        return `<li class="${x.dates[i] ? 'got' : ''}"><b>${'★'.repeat(i + 1)}</b><span>${esc(LG.fmtValue(r, l))}</span>
-          <small>${x.dates[i] ? '✔ ' + fmtDay(x.dates[i]) : ''}${ps.first ? ` · ${ps.n}/${ps.of} de la peña · 1.º ${esc(ps.first.p.display_name)}` : ' · Nadie aún'}</small></li>`; }).join('')}</ol>
-      <p class="small">${esc(who?.display_name || '')}: <b>${esc(LG.fmtValue(r, x.value))}</b>${x.extra ? ` (${esc(x.extra)})` : ''}</p>`;
-  } else if (kind === 'l' || kind === 's') {
-    const def = (kind === 'l' ? LG.LEGENDS : LG.SINGLES).find(x => x.key === k); const t = (kind === 'l' ? a.legends : a.singles)[k];
-    const ps = peerStats(y => (kind === 'l' ? y.legends : y.singles)[k]);
-    const holders = S.profiles.filter(p => (kind === 'l' ? achOf(p.id).legends : achOf(p.id).singles)[k]);
-    html = `<div class="bs-h ${kind === 'l' ? 'legend-h' : ''}"><span>${def.e}</span><h3>${esc(def.name)}</h3>${kind === 'l' ? starsTxt(5, 5) : ''}</div>
-      <p class="muted">${esc(def.desc)}${def.admin ? '. Lo concede el admin.' : ''}</p>
-      <p>${t ? `✔ Conseguido el <b>${fmtDay(t)}</b>` : 'Todavía no conseguido'}</p>
-      <p class="small">Lo tienen <b>${ps.n} de ${ps.of}</b>${ps.first ? ` · el primero fue ${esc(ps.first.p.display_name)}` : ''}</p>
-      ${holders.length ? `<div class="holders">${holders.map(p => avatarHtml(p, 30)).join('')}</div>` : ''}`;
-  } else if (kind === 'e') {
-    const st = S.ev, rw = EV.rewardsOf(uid, st);
-    html = `<div class="bs-h"><span>${st.ev.emoji}</span><h3>${esc(st.ev.name)}</h3></div>
-      <p>${rw ? `Aportó <b>${rw.n}</b> bebidas · Nivel ${st.level} (${EV.TIERS[st.level] || '—'})${rw.podium ? ` · ${EV.PODIUM[rw.podium - 1].e} ${EV.PODIUM[rw.podium - 1].title}` : ''}` : 'No participó'}</p>
-      <a class="btn ghost sm" href="#/navidad">Ver el evento</a>`;
+    const x = a.retos[key], pr = retoProgress(def, x);
+    hero = `<div class="lh-st">${starsTxt(x.stars)}</div><p class="lh-s">${x.stars ? `Nivel ${x.stars} de 4` : 'Aún sin estrellas'}${x.extra ? ` · ${esc(x.extra)}` : ''}</p>`;
+    progress = `<div class="panel"><h4>${isMe ? 'Tu progreso' : `Progreso de ${esc(p.display_name)}`}</h4>
+      <div class="lprog"><b>${esc(LG.fmtValue(def, x.value))}</b>${pr.next ? `<span>de ${esc(LG.fmtValue(def, pr.next))} para ${'★'.repeat(x.stars + 1)}</span>` : '<span>¡Todas las estrellas!</span>'}</div>
+      <div class="rc-bar big"><i style="width:${pr.pct}%"></i></div>
+      ${pr.next && !def.fmt ? `<p class="small muted">${isMe ? 'Te faltan' : 'Le faltan'} <b>${pr.next - x.value}</b> para la siguiente estrella.</p>` : ''}</div>`;
+    levels = `<div class="panel"><h4>Niveles</h4><ol class="lvls">${def.levels.map((l, i) => { const n = peers.filter(y => y.a.retos[key].dates[i]).length;
+      return `<li class="${x.dates[i] ? 'got' : ''}"><b>${'★'.repeat(i + 1)}</b><span>${esc(LG.fmtValue(def, l))}</span>
+        <small>${x.dates[i] ? '✔ ' + fmtDay(x.dates[i]) : '🔒'} · ${n ? `${n} de la peña` : 'nadie aún'}</small></li>`; }).join('')}</ol></div>`;
+    const rows = peers.map(y => ({ ...y, v: y.a.retos[key].value, s: y.a.retos[key].stars })).sort((m, n) => n.v - m.v);
+    const first = peers.map(y => ({ q: y.q, t: y.a.retos[key].dates[0] })).filter(y => y.t).sort((m, n) => m.t - n.t)[0];
+    pena = `<div class="panel"><h4>En la peña</h4><ol class="board">${rows.map((y, i) => `<li class="${y.q.id === p.id ? 'me' : ''} ${y.v ? '' : 'dim'}">
+      <span class="pos">${i + 1}</span><a href="#/u/${esc(y.q.username)}" class="b-who">${avatarHtml(y.q, 30)}<span><b>${esc(y.q.display_name)}</b>${starsTxt(y.s)}</span></a>
+      <span class="b-val">${esc(LG.fmtValue(def, y.v))}</span></li>`).join('')}</ol>
+      ${first ? `<p class="small muted center">El primero en conseguir ★ fue <b>${esc(first.q.display_name)}</b> (${fmtDay(first.t)})</p>` : ''}</div>`;
+  } else {
+    const get = (y) => (kind === 'l' ? y.legends : y.singles)[key];
+    const t = get(a);
+    hero = `${kind === 'l' ? `<div class="lh-st">${starsTxt(t ? 5 : 0, 5)}</div>` : ''}<p class="lh-s">${t ? `✔ Conseguido el ${fmtDay(t)}` : 'Todavía no conseguido'}</p>`;
+    const have = peers.filter(y => get(y.a)).sort((m, n) => get(m.a) - get(n.a));
+    pena = `<div class="panel"><h4>En la peña <span class="muted">· ${have.length} de ${S.profiles.length}</span></h4>
+      ${have.length ? `<ol class="board">${have.map((y, i) => `<li class="${y.q.id === p.id ? 'me' : ''}"><span class="pos">${i === 0 ? '🥇' : i + 1}</span>
+        <a href="#/u/${esc(y.q.username)}" class="b-who">${avatarHtml(y.q, 30)}<span><b>${esc(y.q.display_name)}</b><small class="muted">${fmtDay(get(y.a))}</small></span></a><span></span></li>`).join('')}</ol>`
+        : `<p class="muted small">Nadie lo tiene todavía. ¿Serás el primero?</p>`}</div>`;
+    if (key === 'escorpion') { const ep = S.settings.escorpion_place_id != null ? placeById(S.settings.escorpion_place_id) : null;
+      if (ep) progress = `<a class="btn ghost" href="#/s/${esc(ep.id)}">📍 Ver el Escorpión</a>`; }
+    if (key === 'santificado' && S.me.is_admin) progress = `<a class="btn ghost" href="#/admin">😇 Darlo desde el Panel de admin</a>`;
   }
-  const s = sheet(`<div class="bsheet">${html}</div><div class="sheet-btns"><button class="btn ghost" data-r="x">Cerrar</button></div>`);
-  s.el.addEventListener('click', e => { if (e.target.closest('[data-r]') || e.target.closest('a')) s.close(); });
+  const pts = kind === 'r' ? '1 punto por cada estrella (hasta 4)' : kind === 'l' ? '5 puntos de rango' : '1 punto de rango';
+  view().innerHTML = `<section class="logro">
+    <div class="lhero ${kind === 'l' ? 'legend' : ''} ${(kind === 'r' ? a.retos[key].stars : (kind === 'l' ? a.legends : a.singles)[key]) ? 'got' : ''}">
+      <span class="lh-e">${def.e}</span><h1>${esc(def.name)}</h1>${hero}
+      ${!isMe ? `<small class="muted">Viendo a ${esc(p.display_name)}</small>` : ''}</div>
+    <div class="panel"><h4>Cómo se consigue</h4><p class="how">${esc(LG.HOW[key] || def.desc)}</p>
+      <p class="small muted">${kind === 'l' ? '🏆 Logro legendario' : kind === 's' ? 'Logro individual' : 'Reto con estrellas'} · vale ${pts}.</p></div>
+    ${progress}${levels}${pena}
+  </section>`;
+  void who;
 }
 function editVitrina() {
   const all = allBadges(S.me.id).sort((a, b) => b.score - a.score);
@@ -1009,7 +1053,7 @@ function editVitrina() {
   let sel = (S.me.showcase || []).filter(k => all.some(b => b.key === k));
   const s = sheet(`<h3>Tu vitrina <small class="muted">(elige hasta 5)</small></h3><div class="vit pick" id="vpick"></div>
     <div class="sheet-btns"><button class="btn ghost" data-v="auto">Automática</button><button class="btn primary" data-v="save">Guardar</button></div>`);
-  const paint = () => { s.el.querySelector('#vpick').innerHTML = all.map(b => `<span class="pickw ${sel.includes(b.key) ? 'on' : ''}" data-k="${esc(b.key)}">${badgeHtml(b, S.me.id)}${sel.includes(b.key) ? `<i>${sel.indexOf(b.key) + 1}</i>` : ''}</span>`).join(''); };
+  const paint = () => { s.el.querySelector('#vpick').innerHTML = all.map(b => `<span class="pickw ${sel.includes(b.key) ? 'on' : ''}" data-k="${esc(b.key)}">${badgeHtml(b)}${sel.includes(b.key) ? `<i>${sel.indexOf(b.key) + 1}</i>` : ''}</span>`).join(''); };
   paint();
   s.el.addEventListener('click', async e => {
     const w = e.target.closest('[data-k]');
@@ -1220,6 +1264,8 @@ const routes = [
   [/^#\/s\/([\w-]+)$/, m => viewPlace(m[1])],
   [/^#\/admin$/, () => viewAdmin()],
   [/^#\/navidad$/, () => viewNavidad()],
+  [/^#\/logros(?:\/([\w.]+))?$/, m => viewLogros(m[1] && decodeURIComponent(m[1]))],
+  [/^#\/logro\/([rls]-[a-z]+)(?:\/([\w.]+))?$/, m => viewLogro(m[1], m[2] && decodeURIComponent(m[2]))],
 ];
 async function route() {
   if (!S.me || !$('#view')) return;
@@ -1253,10 +1299,6 @@ document.addEventListener('click', async (e) => {
     setTimeout(() => { if (lastTap === now) location.hash = href; }, 330);
     return;
   }
-  const ol = e.target.closest('[data-action="open-logros"]');
-  if (ol && !e.target.closest('.sheet')) { S.profileOpenLogros?.(); return; }
-  const bd = e.target.closest('[data-badge]');
-  if (bd && !e.target.closest('.pick')) { badgeSheet(bd.dataset.badge, bd.dataset.u); return; }
   if (!a) return;
   const act = a.dataset.action;
   if (act === 'back') { history.length > 1 ? history.back() : go('#/feed'); }
