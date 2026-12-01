@@ -53,12 +53,23 @@ export function createDemoApi() {
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db) db = seed();
   db.outings ||= [];
+  if (!db.places) {   // sitios de ejemplo alrededor de Murcia, con algún duplicado para probar el admin
+    const base = { lat: 37.9861, lng: -1.1332 }; db.places = []; db.reports = []; db.awards = []; db.settings = {};
+    const names = [...new Set(db.drinks.map(d => d.place).filter(Boolean))];
+    names.forEach((n, i) => db.places.push({ id: 'p' + i, name: n, lat: base.lat + (i % 4) * 0.0012, lng: base.lng + Math.floor(i / 4) * 0.0015,
+      country: 'ES', aliases: [], created_by: db.drinks.find(d => d.place === n)?.user_id, created_at: new Date(Date.now() - 80 * 864e5).toISOString() }));
+    db.drinks.forEach(d => { const p = db.places.find(p => p.name === d.place); if (p) { d.place_id = p.id; d.lat = p.lat; d.lng = p.lng; } });
+    const dupOf = db.places[0];
+    if (dupOf) { const dup = { ...dupOf, id: 'p-dup', name: dupOf.name.toUpperCase().replace('BAR ', ''), lat: dupOf.lat + 0.0002, aliases: [] };
+      db.places.push(dup); db.drinks.filter(d => d.place_id === dupOf.id).slice(0, 3).forEach(d => { d.place_id = dup.id; d.place = dup.name; }); }
+  }
+  db.users.forEach(u => { if (u.username === 'yo') u.is_admin = true; });
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(db)); }
     catch { throw new Error('Memoria del modo demo llena: borra alguna foto o resetea la demo'); }
   };
   save();
-  const pub = u => u && ({ id: u.id, username: u.username, display_name: u.display_name, avatar_url: u.avatar_url, bio: u.bio, created_at: u.created_at });
+  const pub = u => u && ({ id: u.id, username: u.username, display_name: u.display_name, avatar_url: u.avatar_url, bio: u.bio, created_at: u.created_at, is_admin: !!u.is_admin, showcase: u.showcase || [] });
   const me = () => db.users.find(u => u.id === db.session);
   const full = d => {
     const likes = db.likes.filter(l => l.drink_id === d.id);
@@ -95,7 +106,7 @@ export function createDemoApi() {
     },
     async guest() {
       let u = db.users.find(u => u.username === 'yo');
-      if (!u) { u = { id: 'u-yo', username: 'yo', display_name: 'Yo (demo)', email: 'yo@demo', avatar_url: null, bio: 'Probando la app', created_at: new Date().toISOString() }; db.users.push(u); }
+      if (!u) { u = { id: 'u-yo', username: 'yo', display_name: 'Yo (demo)', email: 'yo@demo', avatar_url: null, bio: 'Probando la app', is_admin: true, created_at: new Date().toISOString() }; db.users.push(u); }
       db.session = u.id; save(); return pub(u);
     },
     async signOut() { db.session = null; save(); },
@@ -141,9 +152,39 @@ export function createDemoApi() {
     async deleteComment(id) { db.comments = db.comments.filter(c => c.id !== id); save(); },
     async statsRows() {
       return wait([...db.drinks].sort((a, b) => b.drunk_at.localeCompare(a.drunk_at))
-        .map(({ id, user_id, type, name, place, lat, lng, price, quantity, rating, drunk_at, thumb_url, outing_id }) =>
-          ({ id, user_id, type, name, place, lat, lng, price, quantity, rating, drunk_at, thumb_url, outing_id })));
+        .map(({ id, user_id, type, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id }) =>
+          ({ id, user_id, type, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id })));
     },
+    async allOutings() {
+      return wait(db.outings.filter(o => o.ended_at).map(({ id, user_id, started_at, ended_at, distance_m }) => ({ id, user_id, started_at, ended_at, distance_m })));
+    },
+    // ---------- Sitios ----------
+    async listPlaces() { return wait(db.places.map(p => ({ ...p, aliases: [...p.aliases] })).sort((a, b) => a.name.localeCompare(b.name))); },
+    async createPlace(p) { const row = { id: 'p' + uidGen(), aliases: [], country: null, created_by: db.session, created_at: new Date().toISOString(), ...p };
+      db.places.push(row); save(); return wait({ ...row }); },
+    async mergePlaces(target, sources) {
+      const t = db.places.find(p => p.id === target); const src = db.places.filter(p => sources.includes(p.id) && p.id !== target);
+      const nn = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      t.aliases = [...new Set([...t.aliases, ...src.flatMap(p => [p.name, ...p.aliases])])].filter(a => nn(a) !== nn(t.name));
+      db.drinks.forEach(d => { if (src.some(p => p.id === d.place_id)) { d.place_id = t.id; d.place = t.name; } });
+      db.places = db.places.filter(p => !src.includes(p));
+      db.reports = db.reports.filter(r => !src.some(p => p.id === r.place_id || p.id === r.target_id)); save(); return wait();
+    },
+    async renamePlace(pid, name) {
+      const p = db.places.find(p => p.id === pid); p.aliases = [...new Set([...p.aliases, p.name])].filter(a => a !== name); p.name = name;
+      db.drinks.forEach(d => { if (d.place_id === pid) d.place = name; }); save(); return wait();
+    },
+    async updatePlace(id, patch) { Object.assign(db.places.find(p => p.id === id), patch); save(); },
+    async listReports() { return wait(db.reports.filter(r => r.status === 'open')); },
+    async reportDuplicate(place_id, target_id) { db.reports.push({ id: 'rp' + uidGen(), place_id, target_id, user_id: db.session, status: 'open', created_at: new Date().toISOString() }); save(); },
+    async resolveReport(id, status) { db.reports.find(r => r.id === id).status = status; save(); },
+    async listAwards() { return wait([...db.awards]); },
+    async setAward(user_id, key, on) {
+      db.awards = db.awards.filter(a => !(a.user_id === user_id && a.key === key));
+      if (on) db.awards.push({ user_id, key, granted_at: new Date().toISOString() }); save();
+    },
+    async getSettings() { return wait({ ...db.settings }); },
+    async setSetting(key, value) { db.settings[key] = value; save(); },
     // ---------- Rondas de bares ----------
     async activeOuting() {
       const o = db.outings.filter(o => o.user_id === db.session && !o.ended_at).sort((a, b) => b.started_at.localeCompare(a.started_at))[0];

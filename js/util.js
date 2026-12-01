@@ -43,8 +43,16 @@ export const normName = (s) => String(s || '').toLowerCase().normalize('NFD')
   .replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 
 const AV_COLORS = ['#FFB000', '#2EC4B6', '#E8506A', '#B57BFF', '#FF7A3D', '#4EA8DE', '#7BD389'];
+// Decoraciones del avatar (gorro de Papá Noel, corona…) según eventos
+let decoFn = null;
+export const setAvatarDeco = (fn) => { decoFn = fn; };
 export function avatarHtml(p, size = 36) {
   if (!p) return '';
+  const inner = avatarInner(p, size);
+  const deco = decoFn?.(p.id);
+  return deco ? `<span class="av avw ${deco}" style="width:${size}px;height:${size}px;--s:${size}px">${inner}</span>` : inner;
+}
+function avatarInner(p, size) {
   const style = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px`;
   if (p.avatar_url) return `<img class="av" src="${esc(p.avatar_url)}" alt="" style="${style}" loading="lazy">`;
   const name = p.display_name || p.username || '?';

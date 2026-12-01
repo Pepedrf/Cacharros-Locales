@@ -1,13 +1,16 @@
 import { CONFIG } from './config.js';
 import { TYPES, TYPE, PERIODS, esc, fmtMoney, fmtNum, timeAgo, fmtDateTime, monthLabel, toLocalInput,
-  ratingClass, normName, avatarHtml, periodSince, processImage, processAvatar } from './util.js';
+  ratingClass, normName, avatarHtml, setAvatarDeco, periodSince, processImage, processAvatar } from './util.js';
 import * as ST from './stats.js';
-import { getPosition, geoGranted, round5, nearbyVenues, knownPlacesNear, fmtDist } from './geo.js';
+import { getPosition, geoGranted, round5, nearbyVenues, fmtDist, distance, countryOf, matchPlace, duplicateGroups, pairKey } from './geo.js';
 import * as RD from './ronda.js';
+import * as LG from './logros.js';
+import * as EV from './evento.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const S = { api: null, me: null, profiles: [], rows: null, rowsAt: 0, cleanup: null, drinks: new Map(), outing: null, tracker: null };
+const S = { api: null, me: null, profiles: [], rows: null, rowsAt: 0, cleanup: null, drinks: new Map(), outing: null, tracker: null,
+  places: [], settings: {}, ach: null, ev: null, world: null, worldAt: 0 };
 
 // ---------- Iconos ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -28,6 +31,7 @@ const I = {
   x: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   image: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>'),
   map: svg('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>'),
+  shield: svg('<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'),
 };
 const LOGO = `<svg class="logo-glass" viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 9h15l-1.9 17.2A2 2 0 0 1 19.6 28h-7.2a2 2 0 0 1-2-1.8L8.5 9Z" fill="#FFB000"/><path d="M11 14h10M11.6 19h8.8" stroke="#0F1114" stroke-opacity=".25" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 9.5C6.4 9.5 6 8.6 6 7.8 6 6.3 7.3 5 9 5c.7-1.5 2.2-2.5 4-2.5 1.3 0 2.5.5 3.3 1.4A4 4 0 0 1 19 3c1.9 0 3.4 1.2 3.9 2.8 1.7.1 3.1 1.1 3.1 2.4 0 .8-.6 1.3-1.5 1.3h-17Z" fill="#FFF6E0"/></svg>`;
 
@@ -79,7 +83,7 @@ async function getRows(force = false) {
   if (!force && S.rows && Date.now() - S.rowsAt < 60e3) return S.rows;
   S.rows = await S.api.statsRows(); S.rowsAt = Date.now(); return S.rows;
 }
-const invalidate = () => { S.rows = null; };
+const invalidate = () => { S.rows = null; S.worldAt = 0; };
 const profileById = (id) => S.profiles.find(p => p.id === id);
 
 // ---------- Piezas reutilizables ----------
@@ -102,13 +106,13 @@ function cardHtml(d) {
   return `<article class="card">
     <header class="card-h">
       <a class="who" href="#/u/${esc(d.author?.username)}">${avatarHtml(d.author, 34)}
-        <span><b>${esc(d.author?.display_name)}</b><small>${timeAgo(d.created_at)}</small></span></a>
+        <span><b>${esc(d.author?.display_name)} ${rankChip(d.user_id)}</b><small>${timeAgo(d.created_at)}</small></span></a>
       ${tchip(d)}
     </header>
     <a class="card-media" href="#/d/${esc(d.id)}" data-dbl="${esc(d.id)}">${media(d)}${score(d.rating)}</a>
     <div class="card-b">
       ${d.name ? `<h3>${esc(d.name)}</h3>` : ''}
-      ${d.place ? `<div class="meta place-meta"><span>${I.pin}${esc(d.place)}</span></div>` : ''}
+      ${d.place ? `<div class="meta place-meta">${d.place_id != null ? `<a href="#/s/${esc(d.place_id)}">${I.pin}${esc(d.place)}</a>` : `<span>${I.pin}${esc(d.place)}</span>`}</div>` : ''}
       ${d.note ? `<p class="note${d.name ? '' : ' lead'}">${esc(d.note)}</p>` : ''}
       ${d.outing_id ? `<a class="meta ronda-tag" href="#/r/${esc(d.outing_id)}">${I.map}<span>En una ronda de bares</span></a>` : ''}
     </div>
@@ -216,6 +220,7 @@ async function enter() {
   shell();
   try { S.profiles = await S.api.listProfiles(); } catch { S.profiles = [S.me]; }
   try { await resumeOuting(); } catch { }
+  try { await loadWorld(); } catch (e) { console.warn(e); }
   if (!location.hash || location.hash === '#/' || location.hash === '#') history.replaceState(null, '', '#/feed');
   route();
 }
@@ -243,7 +248,8 @@ function outingCardHtml(o) {
 async function viewFeed() {
   setTab('feed');
   setHeader({ right: `<button class="icon-btn" data-action="refresh" aria-label="Actualizar">${I.refresh}</button>` });
-  view().innerHTML = `${rondaBanner()}<div class="feed" id="feed"></div><div id="sentinel">${loading()}</div>`;
+  view().innerHTML = `<div id="evb">${eventBanner()}</div>${rondaBanner()}<div class="feed" id="feed"></div><div id="sentinel">${loading()}</div>`;
+  loadWorld().then(() => { const b = $('#evb'); if (b) b.innerHTML = eventBanner(); }).catch(() => {});
   let offset = 0, done = false, busy = false, cursor = null, shown = 0;
   const PAGE = 10;
   async function more() {
@@ -289,12 +295,13 @@ async function viewDrink(id) {
   <article class="detail">
     <div class="detail-media">${media(d)}</div>
     <div class="detail-body">
-      <a class="who" href="#/u/${esc(d.author.username)}">${avatarHtml(d.author, 40)}<span><b>${esc(d.author.display_name)}</b><small>@${esc(d.author.username)}</small></span></a>
+      <a class="who" href="#/u/${esc(d.author.username)}">${avatarHtml(d.author, 40)}<span><b>${esc(d.author.display_name)} ${rankChip(d.user_id)}</b><small>@${esc(d.author.username)}</small></span></a>
       <div class="detail-title"><div>${tchip(d)}${d.name ? `<h1>${esc(d.name)}</h1>` : ''}</div>${score(d.rating, 'big')}</div>
       <dl class="facts">
         <div class="wide"><dt>Cuándo</dt><dd>${esc(fmtDateTime(d.drunk_at))}</dd></div>
         ${d.outing_id ? `<div class="wide"><dt>Ronda</dt><dd><a class="maplink" href="#/r/${esc(d.outing_id)}">Ver la ronda de bares ›</a></dd></div>` : ''}
-        ${d.lat != null ? `<div class="wide"><dt>Dónde</dt><dd><a class="maplink" href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener">${esc(d.place || 'Ver en el mapa')} ↗</a></dd></div>`
+        ${d.place_id != null ? `<div class="wide"><dt>Dónde</dt><dd><a class="maplink" href="#/s/${esc(d.place_id)}">${esc(d.place)} ›</a>${d.lat != null ? ` <a class="maplink small" href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener">mapa ↗</a>` : ''}</dd></div>`
+          : d.lat != null ? `<div class="wide"><dt>Dónde</dt><dd><a class="maplink" href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener">${esc(d.place || 'Ver en el mapa')} ↗</a></dd></div>`
           : d.place ? `<div class="wide"><dt>Dónde</dt><dd>${esc(d.place)}</dd></div>` : ''}
       </dl>
       ${d.note ? `<blockquote class="review">${esc(d.note)}</blockquote>` : ''}
@@ -351,8 +358,10 @@ async function viewForm(editId) {
   let lastType = null; try { lastType = localStorage.getItem('cl_lastType'); } catch { }
   const st = { type: d?.type || (TYPE[lastType] ? lastType : 'cerveza'), rating: d?.rating || null, photo: null,
     existing: d?.photo_url || null, removeOld: false, when: d ? new Date(d.drunk_at) : null,
-    geo: null, nearList: [], placeCoords: d && d.lat != null && d.place ? { lat: d.lat, lng: d.lng, name: d.place } : null };
-  const rows = await getRows().catch(() => []);
+    geo: null, nearList: [], placeCoords: d && d.lat != null && d.place ? { lat: d.lat, lng: d.lng, name: d.place } : null,
+    placeId: d?.place_id ?? null };
+  const { rows } = await loadWorld().catch(() => ({ rows: [] }));
+  const cntBy = new Map(); for (const r of rows) if (r.place_id != null) cntBy.set(String(r.place_id), (cntBy.get(String(r.place_id)) || 0) + 1);
 
   view().innerHTML = `
   <form id="dform" class="dform quick" novalidate>
@@ -401,12 +410,13 @@ async function viewForm(editId) {
     $('#whenTxt').textContent = st.when ? fmtDateTime(st.when.toISOString()) : 'ahora mismo'; };
 
   // ---- Sitio: sugerencias de la peña (★) + bares cercanos de OpenStreetMap ----
-  const freq = (arr) => { const m = new Map(); for (const v of arr) { if (!v) continue; const k = normName(v);
-    const x = m.get(k) || { v, n: 0 }; x.n++; m.set(k, x); } return [...m.values()].sort((a, b) => b.n - a.n).map(x => x.v); };
-  $('#dlPlaces').innerHTML = freq(rows.map(r => r.place)).slice(0, 40).map(v => `<option value="${esc(v)}">`).join('');
+  $('#dlPlaces').innerHTML = [...S.places].sort((a, b) => (cntBy.get(String(b.id)) || 0) - (cntBy.get(String(a.id)) || 0))
+    .slice(0, 60).map(p => `<option value="${esc(p.name)}">`).join('');
   const near = $('#near');
   const pickPlace = (p) => {
-    $('#fPlace').value = p.name; st.placeCoords = { lat: p.lat, lng: p.lng, name: p.name };
+    let known = p.id != null ? p : (matchPlace(p.name, p, S.places)?.exact ? matchPlace(p.name, p, S.places).place : null);
+    $('#fPlace').value = known ? known.name : p.name; st.placeId = known ? known.id : null;
+    st.placeCoords = { lat: (known?.lat ?? p.lat), lng: (known?.lng ?? p.lng), name: $('#fPlace').value };
     $$('.near-chip').forEach(c => c.classList.toggle('on', c.dataset.name === p.name));
   };
   async function locate(auto = false) {
@@ -415,17 +425,18 @@ async function viewForm(editId) {
     try {
       const pos = await getPosition({ timeout: 12000, maximumAge: 60000 });
       st.geo = pos;
-      const known = knownPlacesNear(rows, pos, 200);
+      const known = S.places.filter(p => p.lat != null).map(p => ({ ...p, dist: distance(pos, p), n: cntBy.get(String(p.id)) || 0 }))
+        .filter(p => p.dist <= 200).sort((a, b) => a.dist - b.dist);
       let osm = [];
       try { osm = await nearbyVenues(pos, 150); } catch { /* sin mapa: solo sitios de la peña */ }
       if (!$('#near')) return;
-      const seen = new Set(known.map(k => normName(k.name)));
+      const seen = new Set(known.flatMap(k => [k.name, ...(k.aliases || [])].map(normName)));
       const list = [...known, ...osm.filter(o => !seen.has(normName(o.name)))].slice(0, 8);
       st.nearList = list;
       near.innerHTML = (list.length ? `<div class="near-chips">${list.map((p, i) => `<button type="button" class="near-chip ${p.n ? 'known' : ''}" data-i="${i}" data-name="${esc(p.name)}">${p.n ? '★ ' : ''}${esc(p.name)} <small>${fmtDist(p.dist)}${p.n ? ` · ${p.n}×` : ''}</small></button>`).join('')}</div>` : '')
         + `<p class="near-msg">${list.length ? '¿No está?' : 'No encuentro bares aquí.'} Escríbelo (p. ej. «Casa de Javi») y quedará guardado en este punto para la próxima.</p>`;
       const cur = $('#fPlace').value.trim();
-      const match = cur && list.find(p => normName(p.name) === normName(cur));
+      const match = cur && list.find(p => [p.name, ...(p.aliases || [])].some(a => normName(a) === normName(cur)));
       if (match) pickPlace(match);
       else if (!cur) { const nearest = [...list].sort((x, y) => x.dist - y.dist)[0]; if (nearest && nearest.dist <= 25) pickPlace(nearest); }
     } catch (err) {
@@ -435,7 +446,7 @@ async function viewForm(editId) {
   near.onclick = (e) => { const c = e.target.closest('.near-chip'); if (c) pickPlace(st.nearList[+c.dataset.i]); };
   $('#geoBtn').onclick = () => locate(false);
   $('#fPlace').addEventListener('input', () => {
-    if (st.placeCoords && st.placeCoords.name !== $('#fPlace').value) { st.placeCoords = null; $$('.near-chip').forEach(c => c.classList.remove('on')); }
+    if (st.placeCoords && st.placeCoords.name !== $('#fPlace').value) { st.placeCoords = null; st.placeId = null; $$('.near-chip').forEach(c => c.classList.remove('on')); }
   });
   if (!d) locate(true);
 
@@ -462,27 +473,53 @@ async function viewForm(editId) {
     const data = { type: st.type, rating: st.rating, note: $('#fNote').value.trim() || null, place: placeName,
       drunk_at: (st.when || new Date()).toISOString() };
     const chosen = (st.placeCoords && st.placeCoords.name === placeName) ? st.placeCoords : null;
-    const knownPlace = rows.find(r => r.lat != null && normName(r.place) === normName(placeName));
     const btn = $('#saveBtn'); btn.disabled = true; btn.classList.add('busy');
+    const unbusy = () => { btn.disabled = false; btn.classList.remove('busy'); };
+    // Sitio unificado: uno existente (nombre/alias o parecido cerca) o uno nuevo
+    async function resolvePlace(coords) {
+      const cur = st.placeId != null ? placeById(st.placeId) : null;
+      if (cur && [cur.name, ...(cur.aliases || [])].some(a => normName(a) === normName(placeName))) return cur;
+      const m = matchPlace(placeName, coords, S.places);
+      if (m?.exact) return m.place;
+      if (m) {
+        const dist = coords && m.place.lat != null ? ` (a ${fmtDist(distance(coords, m.place))})` : '';
+        const ans = await choiceSheet(`¿Te refieres a <b>${esc(m.place.name)}</b>${dist}? La peña ya lo tiene guardado.`,
+          [{ label: `Sí, es ${m.place.name}`, value: 'yes', cls: 'primary' }, { label: `No, «${placeName}» es otro sitio`, value: 'no' }]);
+        if (!ans) return null;
+        if (ans === 'yes') return m.place;
+      }
+      const country = coords ? await countryOf(coords) : null;
+      const np = await S.api.createPlace({ name: placeName, lat: coords ? round5(coords.lat) : null, lng: coords ? round5(coords.lng) : null, country });
+      S.places = [...S.places, np]; return np;
+    }
+    const prev = S.ach ? achOf(S.me.id) : null;
     try {
       if (d) {
-        if (placeName !== d.place) { const c = chosen || knownPlace; if (c) { data.lat = round5(c.lat); data.lng = round5(c.lng); } }
+        if (placeName !== d.place || d.place_id == null) {
+          const pl = await resolvePlace(chosen || (d.lat != null ? d : null) || st.geo);
+          if (!pl) return unbusy();
+          Object.assign(data, { place: pl.name, place_id: pl.id });
+          const c = chosen || (pl.lat != null ? pl : null); if (c && placeName !== d.place) { data.lat = round5(c.lat); data.lng = round5(c.lng); }
+        }
         await S.api.updateDrink(d.id, data, { photo: st.photo, removeOld: st.removeOld, oldPath: d.photo_path });
         invalidate(); toast('Guardado'); history.back(); return;
       }
       Object.assign(data, { name: null, quantity: 1 });
       const here = st.geo || (inRonda ? await quickPos(8000) : null);
-      const c = chosen || here || knownPlace || null;
+      const pl = await resolvePlace(chosen || here);
+      if (!pl) return unbusy();
+      Object.assign(data, { place: pl.name, place_id: pl.id });
+      const c = chosen || here || (pl.lat != null ? pl : null);
       if (c) { data.lat = round5(c.lat); data.lng = round5(c.lng); }
       if (inRonda) { data.outing_id = S.outing.id; const t = here || c; if (t) S.tracker?.add(t.lat, t.lng, 0, true); }
       await S.api.createDrink(data, st.photo);
       try { localStorage.setItem('cl_lastType', st.type); } catch { }
-      invalidate();
+      invalidate(); celebrate(prev);
       if (inRonda) {
         S.outing.drink_count = (S.outing.drink_count || 0) + 1; scheduleSync(true);
         toast('¡Salud! Añadida a la ronda 🍻', 'ok'); go('#/ronda');
       } else { toast('¡Salud! Apuntado 🍻', 'ok'); go('#/feed'); }
-    } catch (err) { toast('Error al guardar: ' + errMsg(err), 'err'); btn.disabled = false; btn.classList.remove('busy'); }
+    } catch (err) { toast('Error al guardar: ' + errMsg(err), 'err'); unbusy(); }
   };
 }
 
@@ -521,28 +558,35 @@ function statBlock(sum) {
 async function viewProfile(username) {
   const isMe = username === S.me.username;
   setTab(isMe ? 'me' : '');
-  setHeader({ back: !isMe, title: isMe ? '' : '', right: isMe ? `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.gear}</a>` : '' });
+  setHeader({ back: !isMe, title: isMe ? '' : '', right: isMe ? `${S.me.is_admin ? `<a class="icon-btn" href="#/admin" aria-label="Panel de admin">${I.shield}</a>` : ''}<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.gear}</a>` : '' });
   view().innerHTML = loading();
   const p = isMe ? S.me : await S.api.getProfile(username);
   if (!p) { view().innerHTML = empty('🤷', 'Este perfil no existe'); return; }
+  await loadWorld().catch(() => {});
   const all = (await getRows()).filter(r => r.user_id === p.id);
-  let period = 'all', tab = 'diario';
+  let period = 'all', tab = S.openLogros ? 'logros' : 'diario'; S.openLogros = false;
+  const rw = EV.rewardsOf(p.id, S.ev);
 
   const favs = [...all].filter(r => r.rating >= 7).sort((a, b) => b.rating - a.rating || (b.thumb_url ? 1 : 0) - (a.thumb_url ? 1 : 0) || b.drunk_at.localeCompare(a.drunk_at)).slice(0, 4);
   view().innerHTML = `
-  <section class="profile">
+  <section class="profile ${rw?.nieve ? 'snowy' : ''}">
+    ${rw?.nieve ? '<div class="snow"></div>' : ''}
     <div class="p-head">${avatarHtml(p, 84)}
-      <div><h1>${esc(p.display_name)}</h1><p class="muted">@${esc(p.username)}</p>${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
+      <div><h1>${esc(p.display_name)}</h1><p class="muted">@${esc(p.username)}</p>
+      <div class="p-tags">${rankChip(p.id, true)}${rw?.title ? `<span class="xtitle">🎄 ${esc(rw.title)}</span>` : ''}</div>
+      ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
       ${isMe ? `<a class="btn ghost sm" href="#/ajustes">Editar perfil</a>` : ''}</div></div>
+    ${vitrinaHtml(p, isMe)}
     <div id="pPeriod">${periodChips(period)}</div>
     <div id="pStats"></div>
     ${favs.length ? `<div class="panel"><h4>${isMe ? 'Tus' : 'Sus'} favoritas</h4><div class="favs">${favs.map(r => `<a class="fav" href="#/d/${esc(r.id)}">${media(r, true)}${score(r.rating)}<span>${esc(r.name || TYPE[r.type]?.label || '')}</span></a>`).join('')}</div></div>` : ''}
-    <div class="seg tabs"><button class="on" data-ptab="diario">Diario</button><button data-ptab="fotos">Fotos</button><button data-ptab="rondas">Rondas</button></div>
+    <div class="seg tabs" id="ptabs">${[['diario', 'Diario'], ['fotos', 'Fotos'], ['rondas', 'Rondas'], ['logros', 'Logros']].map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-ptab="${k}">${l}</button>`).join('')}</div>
     <div id="pList"></div>
   </section>`;
 
   const paintStats = () => { $('#pStats').innerHTML = statBlock(ST.summarize(ST.since(all, periodSince(period)))); };
   const paintList = () => {
+    if (tab === 'logros') { $('#pList').innerHTML = `<div class="logros">${logrosHtml(p.id)}</div>`; return; }
     if (tab === 'rondas') {
       $('#pList').innerHTML = loading();
       S.api.listOutings({ userId: p.id, limit: 100 }).then(os => {
@@ -573,6 +617,9 @@ async function viewProfile(username) {
     $('#pList').innerHTML = `<div class="diary">${html}</div>`;
   };
   paintStats(); paintList();
+  if (tab === 'logros') setTimeout(() => $('#ptabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  S.profileOpenLogros = () => { tab = 'logros'; $$('[data-ptab]').forEach(b => b.classList.toggle('on', b.dataset.ptab === 'logros')); paintList();
+    $('#ptabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   view().onclick = (e) => {
     const pc = e.target.closest('[data-period]');
     if (pc) { period = pc.dataset.period; $('#pPeriod').innerHTML = periodChips(period); paintStats(); paintList(); }
@@ -588,11 +635,12 @@ const SORTS = [
   { id: 'cerveza', label: '🍺 Cervezas', val: u => u.byType.cerveza, fmt: v => v },
   { id: 'copa', label: '🍹 Cacharros', val: u => u.byType.copa, fmt: v => v },
   { id: 'avg', label: '★ Nota media', val: u => u.avgRating ?? -1, fmt: v => v < 0 ? '—' : fmtNum(v) },
+  { id: 'logros', label: '🏅 Logros', val: u => achOf(u.profile.id).points, fmt: v => `${v} pts` },
 ];
 async function viewRanking() {
   setTab('ranking'); setHeader({});
   view().innerHTML = loading();
-  const [all, outs] = await Promise.all([getRows(), S.api.listOutings({ limit: 300 }).catch(() => [])]);
+  const [all, outs] = await Promise.all([getRows(), S.api.listOutings({ limit: 300 }).catch(() => []), loadWorld().catch(() => {})]);
   let period = 'month', sort = 'total';
   view().innerHTML = `<section class="ranking"><h1 class="page-h">Ranking</h1><div id="rPeriod"></div><div id="rBody"></div></section>`;
   const paint = () => {
@@ -627,7 +675,7 @@ async function viewRanking() {
         <div class="chips sm">${SORTS.map(s => `<button class="chip ${s.id === sort ? 'on' : ''}" data-sort="${s.id}">${s.label}</button>`).join('')}</div>
         <ol class="board">${users.map((u, i) => `<li>
           <span class="pos ${i < 3 && so.val(u) > 0 ? 'p' + i : ''}">${i + 1}</span>
-          <a href="#/u/${esc(u.profile.username)}" class="b-who">${avatarHtml(u.profile, 32)}<span><b>${esc(u.profile.display_name)}</b>
+          <a href="#/u/${esc(u.profile.username)}" class="b-who">${avatarHtml(u.profile, 32)}<span><b>${esc(u.profile.display_name)} ${rankChip(u.profile.id)}</b>
             <span class="minibar">${TYPES.filter(t => u.byType[t.id]).map(t => `<i style="width:${(u.byType[t.id] / maxT) * 100}%;background:${t.color}"></i>`).join('')}</span></span></a>
           <span class="b-val">${so.fmt(so.val(u))}</span></li>`).join('')}</ol>
       </div>
@@ -635,9 +683,9 @@ async function viewRanking() {
         ${tops.length ? `<div class="favs six">${tops.map(r => `<a class="fav" href="#/d/${esc(r.id)}">${media(r, true)}${score(r.rating)}<span>${esc(profileById(r.user_id)?.display_name || '')}</span></a>`).join('')}</div>`
           : `<p class="muted small">Sin datos en este periodo.</p>`}</div>
       <div class="panel"><h4>Los bares</h4>
-        ${places.length ? `<ol class="list">${places.map(p => `<li><span class="l-e">${I.pin}</span>
-          <span class="l-main"><b>${esc(p.place)}</b><small>${p.drinks} ${p.drinks === 1 ? 'bebida' : 'bebidas'} · ${p.visits === 1 ? '1 vez' : p.visits + ' veces'}</small></span>
-          ${score(Math.round(p.avg))}</li>`).join('')}</ol>` : `<p class="muted small">Aún no hay sitios apuntados en este periodo.</p>`}</div>
+        ${places.length ? `<ol class="list">${places.map(p => { const pl = S.places.find(x => normName(x.name) === normName(p.place)); return `<li><span class="l-e">${I.pin}</span>
+          <a class="l-main" ${pl ? `href="#/s/${esc(pl.id)}"` : ''}><b>${esc(p.place)}</b><small>${p.drinks} ${p.drinks === 1 ? 'bebida' : 'bebidas'} · ${p.visits === 1 ? '1 vez' : p.visits + ' veces'}</small></a>
+          ${score(Math.round(p.avg))}</li>`; }).join('')}</ol>` : `<p class="muted small">Aún no hay sitios apuntados en este periodo.</p>`}</div>
       <div class="panel"><h4>Récords de ronda</h4>
         ${os.length ? `<div class="records">
           ${rec(recMost, '🍻', 'Más bebidas en una ronda', recMost?.st.n)}
@@ -806,12 +854,12 @@ async function viewOuting(id) {
 async function viewPeople() {
   setTab('pena'); setHeader({});
   view().innerHTML = loading();
-  const [profiles, rows] = await Promise.all([S.api.listProfiles(), getRows()]);
+  const [profiles, rows] = await Promise.all([S.api.listProfiles(), getRows(), loadWorld().catch(() => {})]);
   S.profiles = profiles;
   const users = ST.perUser(rows, profiles).sort((a, b) => (b.last || '').localeCompare(a.last || ''));
   view().innerHTML = `<section><h1 class="page-h">Héroes Locales <span class="muted">· ${profiles.length}</span></h1>
     <div class="people">${users.map(u => `<a class="person" href="#/u/${esc(u.profile.username)}">${avatarHtml(u.profile, 48)}
-      <span class="pm"><b>${esc(u.profile.display_name)}</b><small>${u.last ? 'Última: ' + timeAgo(u.last) : 'Aún sin estrenarse'}</small></span>
+      <span class="pm"><b>${esc(u.profile.display_name)} ${rankChip(u.profile.id)}</b><small>${u.last ? 'Última: ' + timeAgo(u.last) : 'Aún sin estrenarse'}</small></span>
       <span class="pc"><span>🍺 ${u.byType.cerveza}</span><span>🍹 ${u.byType.copa}</span><span class="muted">Σ ${u.total}</span></span></a>`).join('')}</div></section>`;
 }
 
@@ -852,6 +900,310 @@ function viewSettings() {
 }
 
 // ============================================================
+//  SITIOS · LOGROS · VITRINA · ADMIN · EVENTO
+// ============================================================
+async function loadWorld(force = false) {
+  if (!force && S.world && S.rows && Date.now() - S.worldAt < 60e3) return S.world;
+  const [rows, outings, places, awards, settings] = await Promise.all([getRows(force),
+    S.api.allOutings().catch(() => []), S.api.listPlaces().catch(() => S.places || []),
+    S.api.listAwards().catch(() => []), S.api.getSettings().catch(() => ({}))]);
+  S.places = places; S.settings = settings;
+  S.ach = LG.computeAll({ rows, outings, places, awards, settings });
+  S.ev = EV.computeEvent(rows, S.profiles);
+  S.world = { rows, outings, places, awards, settings }; S.worldAt = Date.now();
+  return S.world;
+}
+const achOf = (uid) => S.ach?.get(uid) || LG.emptyAch();
+const placeById = (id) => (S.places || []).find(p => String(p.id) === String(id));
+const SHIELD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6l-8-3Z" fill="currentColor"/></svg>`;
+function rankChip(uid, full = false) {
+  if (!S.ach) return '';
+  const a = achOf(uid), r = a.rank;
+  return `<span class="rk rk-${r.id}${full ? ' full' : ''}" title="${esc(r.name)} · ${a.points} puntos">${SHIELD}${full ? `<b>${esc(r.name)}</b>` : ''}</span>`;
+}
+const allBadges = (uid) => [...LG.badgesOf(achOf(uid)), ...EV.eventBadges(uid, S.ev)];
+function showcaseOf(p) {
+  const all = allBadges(p.id), chosen = (p.showcase || []).map(k => all.find(b => b.key === k)).filter(Boolean);
+  const rest = all.filter(b => !chosen.includes(b)).sort((a, b) => b.score - a.score || a.at - b.at);
+  return [...chosen, ...rest].slice(0, 5);
+}
+const starsTxt = (n, max = 4) => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(Math.max(0, max - n))}</i></span>`;
+function badgeHtml(b, uid) {
+  const sub = b.stars ? starsTxt(b.stars, b.tier === 'legend' ? 5 : 4) : esc(b.sub || '');
+  return `<button class="bdg t-${b.tier}" data-badge="${esc(b.key)}" data-u="${esc(uid)}"><span class="bdg-e">${b.e}</span><b>${esc(b.name)}</b><small>${sub}</small>${b.sub && b.stars ? `<small class="bdg-x">${esc(b.sub)}</small>` : ''}</button>`;
+}
+function vitrinaHtml(p, isMe) {
+  const sc = showcaseOf(p);
+  const slots = Array.from({ length: 5 }, (_, i) => sc[i] ? badgeHtml(sc[i], p.id) : `<span class="bdg empty"><span class="bdg-e">＋</span></span>`).join('');
+  return `<div class="panel vitrina"><h4>Vitrina ${isMe ? `<button class="link small" data-action="edit-vitrina">Editar</button>` : ''}</h4>
+    <div class="vit" data-action="open-logros">${slots}</div></div>`;
+}
+const fmtDay = (t) => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+function peerStats(test) {
+  const have = S.profiles.map(p => ({ p, t: test(achOf(p.id)) })).filter(x => x.t);
+  have.sort((a, b) => a.t - b.t);
+  return { n: have.length, of: S.profiles.length, first: have[0] };
+}
+function rankCardHtml(uid) {
+  const a = achOf(uid), r = a.rank, nx = LG.nextRank(a.points);
+  const pct = nx ? ((a.points - r.min) / (nx.min - r.min)) * 100 : 100;
+  const ladder = [...LG.RANKS, r.id === 'maestro' ? LG.MAESTRO : { id: 'secret', name: '???' }];
+  return `<div class="rcard rk-${r.id}"><div class="rc-sh">${SHIELD}</div>
+    <div class="rc-m"><small>Rango</small><b>${esc(r.name)}</b><span>${a.points} / ${LG.MAX_POINTS} puntos</span>
+      <div class="rc-bar"><i style="width:${pct}%"></i></div>
+      <small class="muted">${nx ? `Te faltan <b>${nx.min - a.points}</b> para ${esc(nx.name)}` : r.id === 'maestro' ? 'Lo has completado TODO. Leyenda.' : 'Solo queda el rango secreto…'}</small></div></div>
+    <div class="ladder">${ladder.map(x => `<span class="lad rk-${x.id} ${x.id === r.id ? 'on' : ''}">${SHIELD}<small>${esc(x.name)}</small></span>`).join('')}</div>`;
+}
+function logrosHtml(uid) {
+  const a = achOf(uid);
+  const leg = LG.LEGENDS.map(l => { const t = a.legends[l.key];
+    return `<button class="legend ${t ? 'got' : ''}" data-badge="l:${l.key}" data-u="${esc(uid)}"><span class="lg-e">${l.e}</span>
+      <span class="lg-m"><b>${esc(l.name)}</b><small>${esc(l.desc)}</small>${starsTxt(t ? 5 : 0, 5)}</span></button>`; }).join('');
+  const retos = LG.RETOS.map(r => { const x = a.retos[r.key]; const next = r.levels[x.stars];
+    const prevL = x.stars ? r.levels[x.stars - 1] : 0;
+    const pct = next ? Math.max(0, Math.min(100, ((x.value - prevL) / (next - prevL)) * 100)) : 100;
+    return `<button class="reto ${x.stars ? 'got' : ''}" data-badge="r:${r.key}" data-u="${esc(uid)}"><span class="rt-e">${r.e}</span>
+      <span class="rt-m"><b>${esc(r.name)} ${starsTxt(x.stars)}</b><small>${esc(r.desc)}${r.key === 'socio' && x.extra ? ` · <i>${esc(x.extra)}</i>` : ''}</small>
+      <span class="rt-bar"><i style="width:${pct}%"></i></span></span>
+      <span class="rt-v">${next ? `${esc(LG.fmtValue(r, x.value))}<small>/ ${esc(LG.fmtValue(r, next))}</small>` : '✔'}</span></button>`; }).join('');
+  const singles = LG.SINGLES.map(s => `<button class="single ${a.singles[s.key] ? 'got' : ''}" data-badge="s:${s.key}" data-u="${esc(uid)}"><span>${s.e}</span><b>${esc(s.name)}</b></button>`).join('');
+  const evb = EV.eventBadges(uid, S.ev);
+  return `${rankCardHtml(uid)}
+    <h3 class="sec-h">🏆 Legendarios</h3><div class="legends">${leg}</div>
+    <h3 class="sec-h">⭐ Retos</h3><div class="retos">${retos}</div>
+    <h3 class="sec-h">Individuales</h3><div class="singles">${singles}</div>
+    <h3 class="sec-h">Eventos</h3>${evb.length ? `<div class="vit">${evb.map(b => badgeHtml(b, uid)).join('')}</div>`
+      : `<a class="evb mini" href="#/navidad"><span>🎄</span><span><b>${esc(EV.NAVIDAD.name)}</b><small>Del 24 de diciembre al 1 de enero</small></span><span class="rb-cta">Ver ›</span></a>`}`;
+}
+function badgeSheet(key, uid) {
+  const [kind, k] = key.split(':'); const a = achOf(uid); const who = profileById(uid);
+  let html = '';
+  if (kind === 'r') {
+    const r = LG.RETOS.find(x => x.key === k), x = a.retos[k];
+    html = `<div class="bs-h"><span>${r.e}</span><h3>${esc(r.name)}</h3>${starsTxt(x.stars)}</div><p class="muted">${esc(r.desc)}${r.rule ? '. ' + esc(r.rule) : ''}</p>
+      <ol class="lvls">${r.levels.map((l, i) => { const ps = peerStats(y => y.retos[k].dates[i]);
+        return `<li class="${x.dates[i] ? 'got' : ''}"><b>${'★'.repeat(i + 1)}</b><span>${esc(LG.fmtValue(r, l))}</span>
+          <small>${x.dates[i] ? '✔ ' + fmtDay(x.dates[i]) : ''}${ps.first ? ` · ${ps.n}/${ps.of} de la peña · 1.º ${esc(ps.first.p.display_name)}` : ' · Nadie aún'}</small></li>`; }).join('')}</ol>
+      <p class="small">${esc(who?.display_name || '')}: <b>${esc(LG.fmtValue(r, x.value))}</b>${x.extra ? ` (${esc(x.extra)})` : ''}</p>`;
+  } else if (kind === 'l' || kind === 's') {
+    const def = (kind === 'l' ? LG.LEGENDS : LG.SINGLES).find(x => x.key === k); const t = (kind === 'l' ? a.legends : a.singles)[k];
+    const ps = peerStats(y => (kind === 'l' ? y.legends : y.singles)[k]);
+    const holders = S.profiles.filter(p => (kind === 'l' ? achOf(p.id).legends : achOf(p.id).singles)[k]);
+    html = `<div class="bs-h ${kind === 'l' ? 'legend-h' : ''}"><span>${def.e}</span><h3>${esc(def.name)}</h3>${kind === 'l' ? starsTxt(5, 5) : ''}</div>
+      <p class="muted">${esc(def.desc)}${def.admin ? '. Lo concede el admin.' : ''}</p>
+      <p>${t ? `✔ Conseguido el <b>${fmtDay(t)}</b>` : 'Todavía no conseguido'}</p>
+      <p class="small">Lo tienen <b>${ps.n} de ${ps.of}</b>${ps.first ? ` · el primero fue ${esc(ps.first.p.display_name)}` : ''}</p>
+      ${holders.length ? `<div class="holders">${holders.map(p => avatarHtml(p, 30)).join('')}</div>` : ''}`;
+  } else if (kind === 'e') {
+    const st = S.ev, rw = EV.rewardsOf(uid, st);
+    html = `<div class="bs-h"><span>${st.ev.emoji}</span><h3>${esc(st.ev.name)}</h3></div>
+      <p>${rw ? `Aportó <b>${rw.n}</b> bebidas · Nivel ${st.level} (${EV.TIERS[st.level] || '—'})${rw.podium ? ` · ${EV.PODIUM[rw.podium - 1].e} ${EV.PODIUM[rw.podium - 1].title}` : ''}` : 'No participó'}</p>
+      <a class="btn ghost sm" href="#/navidad">Ver el evento</a>`;
+  }
+  const s = sheet(`<div class="bsheet">${html}</div><div class="sheet-btns"><button class="btn ghost" data-r="x">Cerrar</button></div>`);
+  s.el.addEventListener('click', e => { if (e.target.closest('[data-r]') || e.target.closest('a')) s.close(); });
+}
+function editVitrina() {
+  const all = allBadges(S.me.id).sort((a, b) => b.score - a.score);
+  if (!all.length) return toast('Aún no tienes insignias. ¡A por el Bautizo! 🍼');
+  let sel = (S.me.showcase || []).filter(k => all.some(b => b.key === k));
+  const s = sheet(`<h3>Tu vitrina <small class="muted">(elige hasta 5)</small></h3><div class="vit pick" id="vpick"></div>
+    <div class="sheet-btns"><button class="btn ghost" data-v="auto">Automática</button><button class="btn primary" data-v="save">Guardar</button></div>`);
+  const paint = () => { s.el.querySelector('#vpick').innerHTML = all.map(b => `<span class="pickw ${sel.includes(b.key) ? 'on' : ''}" data-k="${esc(b.key)}">${badgeHtml(b, S.me.id)}${sel.includes(b.key) ? `<i>${sel.indexOf(b.key) + 1}</i>` : ''}</span>`).join(''); };
+  paint();
+  s.el.addEventListener('click', async e => {
+    const w = e.target.closest('[data-k]');
+    if (w) { e.stopPropagation(); const k = w.dataset.k; sel = sel.includes(k) ? sel.filter(x => x !== k) : sel.length < 5 ? [...sel, k] : sel; paint(); return; }
+    const v = e.target.closest('[data-v]'); if (!v) return;
+    try { S.me = await S.api.updateProfile({ showcase: v.dataset.v === 'auto' ? [] : sel });
+      S.profiles = S.profiles.map(p => p.id === S.me.id ? S.me : p); s.close(); toast('Vitrina guardada', 'ok'); route(); }
+    catch (err) { toast(errMsg(err), 'err'); }
+  });
+}
+// Avisos de logros nuevos tras apuntar
+async function celebrate(prev) {
+  try {
+    await loadWorld(true); const now = achOf(S.me.id); if (!prev) return;
+    const msgs = [];
+    for (const r of LG.RETOS) if (now.retos[r.key].stars > prev.retos[r.key].stars) msgs.push(`${r.e} ${r.name} ${'★'.repeat(now.retos[r.key].stars)}`);
+    for (const l of LG.LEGENDS) if (now.legends[l.key] && !prev.legends[l.key]) msgs.push(`${l.e} ¡LEGENDARIO! ${l.name}`);
+    for (const x of LG.SINGLES) if (now.singles[x.key] && !prev.singles[x.key]) msgs.push(`${x.e} ${x.name}`);
+    if (now.rank.id !== prev.rank.id) msgs.push(`🛡️ ¡Subes a ${now.rank.name}!`);
+    msgs.forEach((m, i) => setTimeout(() => toast('🏅 Logro: ' + m, 'ok'), 1200 + i * 2800));
+  } catch { }
+}
+
+// ---------- Sitios ----------
+function pickPlaceSheet(title, origin, excludeId) {
+  return new Promise(res => {
+    const list = (S.places || []).filter(p => String(p.id) !== String(excludeId)).map(p => ({ p, d: origin?.lat != null && p.lat != null ? distance(origin, p) : Infinity }))
+      .sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name));
+    const s = sheet(`<h3>${esc(title)}</h3><input id="pq" placeholder="Buscar sitio…" autocomplete="off"><div class="plist" id="pl"></div>`);
+    const paint = (q = '') => { const n = normName(q);
+      s.el.querySelector('#pl').innerHTML = list.filter(x => !n || [x.p.name, ...(x.p.aliases || [])].some(a => normName(a).includes(n))).slice(0, 40)
+        .map(x => `<button class="prow" data-id="${esc(x.p.id)}">${I.pin}<b>${esc(x.p.name)}</b><small>${x.d < Infinity ? fmtDist(x.d) : ''}</small></button>`).join('') || `<p class="muted small">Nada encontrado</p>`; };
+    paint();
+    let done = false;
+    s.el.querySelector('#pq').oninput = (e) => paint(e.target.value);
+    s.el.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { done = true; s.close(); res(placeById(b.dataset.id)); } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(s.el)) { obs.disconnect(); if (!done) res(null); } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+function choiceSheet(msg, options) {
+  return new Promise(res => {
+    const s = sheet(`<p class="sheet-msg">${msg}</p><div class="sheet-col">${options.map((o, i) => `<button class="btn ${o.cls || 'ghost'}" data-c="${i}">${esc(o.label)}</button>`).join('')}</div>`);
+    let done = false;
+    s.el.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { done = true; s.close(); res(options[+b.dataset.c].value); } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(s.el)) { obs.disconnect(); if (!done) res(null); } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+async function adminMerge(a, b) {
+  const keep = await choiceSheet(`Unificar <b>${esc(a.name)}</b> y <b>${esc(b.name)}</b>. ¿Qué nombre se queda?`,
+    [{ label: a.name, value: a, cls: 'primary' }, { label: b.name, value: b, cls: 'primary' }, { label: 'Cancelar', value: null }]);
+  if (!keep) return false;
+  const other = keep === a ? b : a;
+  await S.api.mergePlaces(keep.id, [other.id]); invalidate(); toast(`Unificado en «${keep.name}»`, 'ok'); return keep;
+}
+async function viewPlace(id) {
+  setTab(''); setHeader({ back: true, title: 'Sitio' });
+  view().innerHTML = loading();
+  const { rows } = await loadWorld();
+  const p = placeById(id);
+  if (!p) { view().innerHTML = empty('🤷', 'Este sitio ya no existe', 'Puede que el admin lo haya unificado con otro.'); return; }
+  const ds = rows.filter(r => String(r.place_id) === String(p.id));
+  const byU = new Map(); for (const d of ds) byU.set(d.user_id, (byU.get(d.user_id) || 0) + (d.quantity || 1));
+  const top = [...byU.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const first = [...ds].sort((a, b) => a.drunk_at.localeCompare(b.drunk_at))[0];
+  const avg = ds.length ? ds.reduce((s, d) => s + d.rating, 0) / ds.length : null;
+  const admin = S.me.is_admin;
+  view().innerHTML = `<section class="place">
+    <div class="pl-h"><span class="pl-i">${I.pin}</span><div><h1>${esc(p.name)}</h1>
+      ${p.aliases?.length ? `<p class="muted small">También: ${p.aliases.map(esc).join(' · ')}</p>` : ''}</div></div>
+    <div class="tiles"><div class="tile"><small>Bebidas aquí</small><b>${ds.reduce((s, d) => s + (d.quantity || 1), 0)}</b></div>
+      <div class="tile"><small>Nota media</small><b>${avg == null ? '—' : fmtNum(avg)}</b></div></div>
+    ${first ? `<p class="muted small center">🔭 Lo estrenó <b>${esc(profileById(first.user_id)?.display_name || '¿?')}</b> el ${fmtDay(first.drunk_at)}</p>` : ''}
+    ${top.length ? `<div class="panel"><h4>Los socios</h4><ol class="list">${top.map(([u, n], i) => { const pr = profileById(u);
+      return `<li><span class="l-e">${i === 0 ? '🏠' : i + 1}</span><a class="l-main who" href="#/u/${esc(pr?.username)}">${avatarHtml(pr, 28)}<span><b>${esc(pr?.display_name || '¿?')}</b></span></a><b>${n}</b></li>`; }).join('')}</ol></div>` : ''}
+    ${ds.some(d => d.thumb_url) ? `<div class="grid">${ds.filter(d => d.thumb_url).slice(0, 12).map(r => `<a href="#/d/${esc(r.id)}">${media(r, true)}</a>`).join('')}</div>` : ''}
+    <div class="pl-btns">
+      ${p.lat != null ? `<a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver en el mapa ↗</a>` : ''}
+      <button class="btn ghost" data-action="report-dup" data-id="${esc(p.id)}">Esto está repetido</button>
+      ${admin ? `<button class="btn ghost" data-action="rename-place" data-id="${esc(p.id)}">✏️ Renombrar</button>
+        <button class="btn ghost" data-action="merge-place" data-id="${esc(p.id)}">🔗 Unificar con…</button>` : ''}
+    </div></section>`;
+}
+
+// ---------- Panel de admin ----------
+async function viewAdmin() {
+  setTab('me'); setHeader({ back: true, title: 'Panel de admin' });
+  if (!S.me.is_admin) { view().innerHTML = empty('🔒', 'Solo para el admin'); return; }
+  view().innerHTML = loading();
+  const { rows, places, awards, settings } = await loadWorld(true);
+  const reports = await S.api.listReports().catch(() => []);
+  const cnt = new Map(); for (const r of rows) if (r.place_id != null) cnt.set(String(r.place_id), (cnt.get(String(r.place_id)) || 0) + 1);
+  const n = (p) => cnt.get(String(p.id)) || 0;
+  const groups = duplicateGroups(places, settings.dup_dismissed || []);
+  const esP = settings.escorpion_place_id != null ? placeById(settings.escorpion_place_id) : null;
+  const evSt = S.ev;
+  view().innerHTML = `<section class="admin">
+    <div class="panel"><h4>📣 Avisos de la peña <span class="muted">· ${reports.length}</span></h4>
+      ${reports.length ? reports.map(r => { const a = placeById(r.place_id), b = placeById(r.target_id); if (!a || !b) return '';
+        return `<div class="arow"><p><b>${esc(profileById(r.user_id)?.display_name || 'Alguien')}</b> dice que <b>${esc(a.name)}</b> (${n(a)}) es lo mismo que <b>${esc(b.name)}</b> (${n(b)})</p>
+          <div class="abtns"><button class="btn primary sm" data-action="rep-ok" data-id="${esc(r.id)}">Unificar</button><button class="btn ghost sm" data-action="rep-no" data-id="${esc(r.id)}">No son el mismo</button></div></div>`; }).join('')
+        : `<p class="muted small">Nadie ha avisado de nada.</p>`}</div>
+    <div class="panel"><h4>🔍 Posibles duplicados <span class="muted">· ${groups.length}</span></h4>
+      ${groups.length ? groups.map((g, gi) => `<div class="arow dup" data-g="${gi}"><p class="small muted">¿Son el mismo sitio? Marca el nombre que se queda:</p>
+        ${[...g].sort((a, b) => n(b) - n(a)).map((p, i) => `<label class="dopt"><input type="radio" name="g${gi}" value="${esc(p.id)}" ${i === 0 ? 'checked' : ''}><b>${esc(p.name)}</b><small>${n(p)} bebidas</small><a href="#/s/${esc(p.id)}" class="small">ver</a></label>`).join('')}
+        <div class="abtns"><button class="btn primary sm" data-action="dup-merge" data-g="${gi}">Unificar</button><button class="btn ghost sm" data-action="dup-skip" data-g="${gi}">No son el mismo</button></div></div>`).join('')
+        : `<p class="muted small">No veo duplicados. ¡Todo limpio! ✨</p>`}</div>
+    <div class="panel"><h4>📍 Todos los sitios <span class="muted">· ${places.length}</span></h4>
+      <input id="aq" placeholder="Buscar…" autocomplete="off"><div class="plist" id="apl"></div></div>
+    <div class="panel"><h4>🦂 Sitio del Escorpión</h4>
+      <p class="small">${esP ? `Fijado en <b>${esc(esP.name)}</b>.` : 'Sin fijar: de momento cuenta cualquier cerveza en un sitio cuyo nombre lleve «Escorpión». Fíjalo para que cuente también aunque lo apunten con otro nombre.'}</p>
+      <button class="btn ghost sm" data-action="set-escorpion">${esP ? 'Cambiar sitio' : 'Elegir sitio'}</button></div>
+    <div class="panel"><h4>😇 Santificado</h4><p class="small muted">Dáselo a quien se haya bebido una birra con el Santos.</p>
+      <ol class="list">${S.profiles.map(p => { const has = awards.some(a => a.user_id === p.id && a.key === 'santificado');
+        return `<li><a class="l-main who" href="#/u/${esc(p.username)}">${avatarHtml(p, 28)}<span><b>${esc(p.display_name)}</b></span></a>
+          <button class="btn sm ${has ? 'primary' : 'ghost'}" data-action="toggle-santo" data-u="${esc(p.id)}" data-on="${has ? 0 : 1}">${has ? '😇 Lo tiene' : 'Dar'}</button></li>`; }).join('')}</ol></div>
+    <div class="panel"><h4>🎄 ${esc(EV.NAVIDAD.name)}</h4>
+      <p class="small">${evSt.status === 'soon' ? `Empieza en ${EV.countdown(EV.NAVIDAD.start)}` : evSt.status === 'live' ? `En marcha · ${evSt.total} bebidas · nivel ${evSt.level}` : `Terminado · ${evSt.total} bebidas · nivel ${evSt.level}`}</p>
+      <label class="field"><span class="lbl">Premio en la vida real <small class="muted">(opcional, lo ve toda la peña)</small></span>
+        <textarea id="prize" rows="2" maxlength="200" placeholder="Ej.: el último del ranking paga la primera ronda de Reyes">${esc(settings[EV.NAVIDAD.id + '_premio'] || '')}</textarea></label>
+      <button class="btn ghost sm" data-action="save-prize">Guardar premio</button></div>
+  </section>`;
+  const paintAll = (q = '') => { const nq = normName(q);
+    $('#apl').innerHTML = [...places].filter(p => !nq || [p.name, ...(p.aliases || [])].some(a => normName(a).includes(nq))).sort((a, b) => n(b) - n(a)).slice(0, 60)
+      .map(p => `<a class="prow" href="#/s/${esc(p.id)}">${I.pin}<b>${esc(p.name)}</b><small>${n(p)}</small></a>`).join(''); };
+  paintAll(); $('#aq').oninput = (e) => paintAll(e.target.value);
+  view().onclick = async (e) => {
+    const b = e.target.closest('[data-action]'); if (!b) return;
+    const act = b.dataset.action;
+    try {
+      if (act === 'dup-merge' || act === 'dup-skip') {
+        const g = groups[+b.dataset.g];
+        if (act === 'dup-merge') { const keep = $(`input[name="g${b.dataset.g}"]:checked`).value;
+          await S.api.mergePlaces(Number.isNaN(+keep) ? keep : +keep, g.filter(p => String(p.id) !== keep).map(p => p.id)); toast('Unificado', 'ok'); }
+        else { const keys = []; for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) keys.push(pairKey(g[i].id, g[j].id));
+          await S.api.setSetting('dup_dismissed', [...new Set([...(settings.dup_dismissed || []), ...keys])]); }
+        invalidate(); viewAdmin();
+      } else if (act === 'rep-ok') {
+        const r = reports.find(x => String(x.id) === b.dataset.id); const a = placeById(r.place_id), t = placeById(r.target_id);
+        if (await adminMerge(a, t)) { await S.api.resolveReport(r.id, 'done').catch(() => {}); viewAdmin(); }
+      } else if (act === 'rep-no') { await S.api.resolveReport(b.dataset.id, 'rejected'); viewAdmin(); }
+      else if (act === 'set-escorpion') { const p = await pickPlaceSheet('¿Dónde está el Escorpión?', ESC_POS); if (p) { await S.api.setSetting('escorpion_place_id', p.id); invalidate(); toast('Escorpión fijado 🦂', 'ok'); viewAdmin(); } }
+      else if (act === 'toggle-santo') { await S.api.setAward(b.dataset.u, 'santificado', b.dataset.on === '1'); invalidate(); toast(b.dataset.on === '1' ? '😇 Santificado concedido' : 'Quitado', 'ok'); viewAdmin(); }
+      else if (act === 'save-prize') { await S.api.setSetting(EV.NAVIDAD.id + '_premio', $('#prize').value.trim()); invalidate(); toast('Premio guardado', 'ok'); }
+    } catch (err) { toast(errMsg(err), 'err'); }
+  };
+  S.cleanup = () => { view().onclick = null; };
+}
+const ESC_POS = { lat: LG.ESCORPION.lat, lng: LG.ESCORPION.lng };
+
+// ---------- Evento de Navidad ----------
+function eventBanner() {
+  const st = S.ev; if (!st) return '';
+  if (st.status === 'done' && new Date() >= st.ev.reyes) return '';
+  const max = st.ev.levels[st.ev.levels.length - 1], pct = Math.min(100, (st.total / max) * 100);
+  const sub = st.status === 'soon' ? `Empieza en ${EV.countdown(st.ev.start)} · del 24 dic al 1 ene`
+    : st.status === 'live' ? `${st.total} bebidas · nivel ${st.level}/5 · quedan ${EV.countdown(st.ev.end)}` : `¡Terminado! ${st.total} bebidas · nivel ${st.level}`;
+  return `<a class="evb" href="#/navidad"><div class="evb-h"><span class="evb-e">🎄</span><span><b>${esc(st.ev.name)}</b><small>${sub}</small></span><span class="rb-cta">Ver ›</span></div>
+    ${st.status !== 'soon' ? `<div class="evbar"><i style="width:${pct}%"></i>${st.ev.levels.map((l, i) => `<em class="${st.level > i ? 'on' : ''}" style="left:${(l / max) * 100}%"></em>`).join('')}</div>` : ''}</a>`;
+}
+async function viewNavidad() {
+  setTab(''); setHeader({ back: true, title: EV.NAVIDAD.name });
+  view().innerHTML = loading();
+  const { settings } = await loadWorld();
+  const st = S.ev, ev = st.ev, max = ev.levels[ev.levels.length - 1];
+  const prize = settings[ev.id + '_premio'];
+  const myIdx = st.board.findIndex(b => b.uid === S.me.id);
+  const rows = S.profiles.map(p => st.board.find(b => b.uid === p.id) || { uid: p.id, n: 0, profile: p })
+    .sort((a, b) => b.n - a.n || (a.at || Infinity) - (b.at || Infinity));
+  view().innerHTML = `<section class="navidad">
+    <div class="nv-hero"><div class="snow"></div><span class="nv-e">🎄</span><h1>${esc(ev.name)}</h1>
+      <p>Del 24 de diciembre al 1 de enero · reto de toda la peña</p>
+      <p class="nv-st">${st.status === 'soon' ? `Empieza en <b>${EV.countdown(ev.start)}</b>` : st.status === 'live' ? `Quedan <b>${EV.countdown(ev.end)}</b>` : '¡Terminado!'}</p></div>
+    <div class="nv-total"><b>${st.total}</b><small>bebidas entre todos${st.next ? ` · faltan <b>${st.next - st.total}</b> para el nivel ${st.level + 1}` : ' · ¡nivel máximo!'}</small></div>
+    <div class="nv-bar"><div class="evbar big"><i style="width:${Math.min(100, (st.total / max) * 100)}%"></i></div>
+      <div class="balls">${ev.levels.map((l, i) => `<span class="ball b${i + 1} ${st.level > i ? 'on' : ''}"><b>${l}</b></span>`).join('')}</div></div>
+    <div class="panel"><h4>Recompensas</h4><ol class="rewards">${EV.REWARDS.map((r, i) => `<li class="${st.level > i ? 'got' : ''}"><span class="ball b${i + 1} ${st.level > i ? 'on' : ''}"><b>${ev.levels[i]}</b></span><span>${esc(r)}</span></li>`).join('')}</ol>
+      <p class="small muted">Para llevártelas tienes que aportar al menos ${ev.minAport} bebidas. Son acumulativas.</p>
+      <h4 class="mt">Podio de aportaciones</h4><ol class="rewards">${EV.PODIUM.map(p => `<li><span class="pod">${p.e}</span><span><b>${p.title}</b> · ${esc(p.deco)} hasta el próximo evento</span></li>`).join('')}</ol></div>
+    ${prize ? `<div class="panel prize"><h4>🎁 Premio de verdad</h4><p>${esc(prize)}</p></div>` : ''}
+    <div class="panel"><h4>Ranking de aportaciones</h4>
+      <ol class="board">${rows.map((b, i) => `<li class="${b.uid === S.me.id ? 'me' : ''} ${b.n ? '' : 'dim'}"><span class="pos ${i < 3 && b.n ? 'p' + i : ''}">${i < 3 && b.n ? EV.PODIUM[i].e : i + 1}</span>
+        <a href="#/u/${esc(b.profile.username)}" class="b-who">${avatarHtml(b.profile, 32)}<span><b>${esc(b.profile.display_name)}</b>${b.n && b.n < ev.minAport ? `<small class="muted">le faltan ${ev.minAport - b.n} para recompensas</small>` : ''}</span></a>
+        <span class="b-val">${b.n}</span></li>`).join('')}</ol>
+      ${myIdx < 0 && st.status === 'live' ? `<p class="small center">Aún no has aportado. ¡Apunta algo! 🍻</p>` : ''}</div>
+    ${st.recent.length ? `<div class="panel"><h4>Últimas que han sumado</h4><div class="grid">${st.recent.map(r => `<a href="#/d/${esc(r.id)}">${media(r, true)}</a>`).join('')}</div></div>` : ''}
+    <div class="panel"><h4>Reglas</h4><ul class="small rules"><li>Cuenta todo menos el tipo «Otro».</li><li>La bebida tiene que llevar foto.</li>
+      <li>Entre dos bebidas de la misma persona tienen que pasar al menos 10 minutos.</li><li>Las recompensas del evento no suman puntos de rango.</li></ul></div>
+    ${st.status === 'done' ? `<button class="btn primary big" data-action="share-event">Compartir resumen</button>` : ''}
+  </section>`;
+}
+
+// ============================================================
 //  Router y eventos globales
 // ============================================================
 const routes = [
@@ -865,6 +1217,9 @@ const routes = [
   [/^#\/ajustes$/, () => viewSettings()],
   [/^#\/ronda$/, () => viewRonda()],
   [/^#\/r\/([\w-]+)$/, m => viewOuting(m[1])],
+  [/^#\/s\/([\w-]+)$/, m => viewPlace(m[1])],
+  [/^#\/admin$/, () => viewAdmin()],
+  [/^#\/navidad$/, () => viewNavidad()],
 ];
 async function route() {
   if (!S.me || !$('#view')) return;
@@ -897,6 +1252,10 @@ document.addEventListener('click', async (e) => {
     setTimeout(() => { if (lastTap === now) location.hash = href; }, 330);
     return;
   }
+  const ol = e.target.closest('[data-action="open-logros"]');
+  if (ol && !e.target.closest('.sheet')) { S.profileOpenLogros?.(); return; }
+  const bd = e.target.closest('[data-badge]');
+  if (bd && !e.target.closest('.pick')) { badgeSheet(bd.dataset.badge, bd.dataset.u); return; }
   if (!a) return;
   const act = a.dataset.action;
   if (act === 'back') { history.length > 1 ? history.back() : go('#/feed'); }
@@ -917,6 +1276,28 @@ document.addEventListener('click', async (e) => {
   else if (act === 'del-ronda') {
     if (!await confirmSheet('¿Borrar esta ronda? Las bebidas se quedan, solo se borra la ruta.')) return;
     try { await S.api.deleteOuting(a.dataset.id); invalidate(); toast('Ronda borrada'); go('#/feed'); } catch (err) { toast(errMsg(err), 'err'); }
+  }
+  else if (act === 'edit-vitrina') { e.stopPropagation(); editVitrina(); }
+  else if (act === 'share-event') {
+    a.disabled = true;
+    try { const r = await EV.shareEventCard(S.ev, CONFIG.APP_NAME); if (r === 'downloaded') toast('Imagen guardada 📸', 'ok'); }
+    catch (err) { toast('No se pudo crear la imagen: ' + errMsg(err), 'err'); } finally { a.disabled = false; }
+  }
+  else if (act === 'report-dup' || act === 'merge-place') {
+    const p = placeById(a.dataset.id); if (!p) return;
+    const t = await pickPlaceSheet(act === 'report-dup' ? `¿Con qué sitio está repetido «${p.name}»?` : `Unificar «${p.name}» con…`, p, p.id);
+    if (!t) return;
+    try {
+      if (act === 'merge-place' || S.me.is_admin) { const keep = await adminMerge(p, t); if (keep) go('#/s/' + keep.id); }
+      else { await S.api.reportDuplicate(p.id, t.id); toast('Aviso enviado al admin 👍', 'ok'); }
+    } catch (err) { toast(errMsg(err), 'err'); }
+  }
+  else if (act === 'rename-place') {
+    const p = placeById(a.dataset.id); if (!p) return;
+    const s = sheet(`<form id="rnf"><h3>Renombrar sitio</h3><label class="field"><input name="n" maxlength="80" required value="${esc(p.name)}"></label>
+      <p class="small muted">El nombre antiguo se guarda como alias. Cambia en todas las bebidas.</p><div class="sheet-btns"><button class="btn primary">Guardar</button></div></form>`);
+    s.el.querySelector('#rnf').onsubmit = async (ev2) => { ev2.preventDefault();
+      try { await S.api.renamePlace(p.id, ev2.target.n.value.trim()); s.close(); invalidate(); toast('Renombrado', 'ok'); route(); } catch (err) { toast(errMsg(err), 'err'); } };
   }
   else if (act === 'reset-demo') { if (await confirmSheet('¿Borrar todo y volver a los datos de ejemplo?', 'Resetear')) { S.api.reset(); location.hash = ''; location.reload(); } }
 });
@@ -946,6 +1327,7 @@ async function boot() {
     return;
   }
   S.api.onPasswordRecovery(() => setTimeout(showSetPassword, 300));
+  setAvatarDeco((id) => S.ev && id ? EV.decoOf(id, S.ev) : '');
   S.me = await S.api.currentUser().catch(() => null);
   if (!S.me) return viewAuth();
   await enter();

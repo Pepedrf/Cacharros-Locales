@@ -77,3 +77,62 @@ export function knownPlacesNear(rows, pos, radius = 200) {
   }
   return [...g.values()].sort((a, b) => a.dist - b.dist);
 }
+
+// ---------- Sitios unificados ----------
+// País de un punto (código ISO, p. ej. "ES"), para el reto Erasmus
+export async function countryOf(pos) {
+  try {
+    const j = await fetchJson(`https://photon.komoot.io/reverse?lat=${pos.lat}&lon=${pos.lng}&limit=1`, {}, 5000);
+    return (j.features?.[0]?.properties?.countrycode || '').toUpperCase() || null;
+  } catch { return null; }
+}
+
+const STOP = new Set(['bar', 'cafe', 'cafeteria', 'pub', 'restaurante', 'cerveceria', 'taberna', 'meson', 'tasca', 'el', 'la', 'los', 'las', 'de', 'del', 'y', 'ca']);
+export const coreName = (s) => normName(s).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(w => w && !STOP.has(w)).join(' ');
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m || !n) return Math.max(m, n);
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+// ¿Dos nombres parecen el mismo sitio? ("Casa Pepe" ≈ "Bar Casa Pepe" ≈ "casa pepe")
+export function similarName(a, b) {
+  const x = coreName(a), y = coreName(b);
+  if (!x || !y) return normName(a) === normName(b);
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))) return true;
+  return 1 - lev(x, y) / Math.max(x.length, y.length) >= 0.8;
+}
+const allNames = (p) => [p.name, ...(p.aliases || [])];
+// Busca un sitio guardado: exacto por nombre/alias, o parecido a menos de `radius` metros
+export function matchPlace(name, pos, places, radius = 75) {
+  const n = normName(name); if (!n) return null;
+  const byDist = (arr) => pos ? [...arr].sort((a, b) => (a.lat == null) - (b.lat == null) || (a.lat == null ? 0 : distance(pos, a) - distance(pos, b))) : arr;
+  const exact = places.filter(p => allNames(p).some(a => normName(a) === n));
+  if (exact.length) return { place: byDist(exact)[0], exact: true };
+  if (!pos) return null;
+  const near = places.filter(p => p.lat != null && distance(pos, p) <= radius && allNames(p).some(a => similarName(a, name)));
+  return near.length ? { place: byDist(near)[0], exact: false } : null;
+}
+// Grupos de posibles duplicados (cerca + nombre parecido)
+export function duplicateGroups(places, dismissed = [], radius = 75) {
+  const parent = new Map(places.map(p => [p.id, p.id]));
+  const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
+  const skip = new Set(dismissed);
+  for (let i = 0; i < places.length; i++) for (let j = i + 1; j < places.length; j++) {
+    const a = places[i], b = places[j];
+    if (skip.has(pairKey(a.id, b.id))) continue;
+    // Nombre parecido y: cerca, o alguno sin ubicación, o a menos de 25 km (GPS impreciso). Decide el admin.
+    const d = a.lat != null && b.lat != null ? distance(a, b) : null;
+    if ((d == null || d <= 25000) && allNames(a).some(x => allNames(b).some(y => similarName(x, y))))
+      parent.set(find(a.id), find(b.id));
+  }
+  const g = new Map();
+  for (const p of places) { const r = find(p.id); if (!g.has(r)) g.set(r, []); g.get(r).push(p); }
+  return [...g.values()].filter(x => x.length > 1);
+}
+export const pairKey = (a, b) => [String(a), String(b)].sort().join('~');

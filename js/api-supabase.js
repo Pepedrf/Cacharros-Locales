@@ -5,7 +5,7 @@ const AUTHOR = 'author:profiles!drinks_user_id_fkey(id,username,display_name,ava
 const LIST_SELECT = `*, ${AUTHOR}, likes(user_id), comments(count)`;
 const DETAIL_SELECT = `*, ${AUTHOR}, likes(user_id, profile:profiles(id,username,display_name,avatar_url)),
   comments(id, body, created_at, user_id, author:profiles(id,username,display_name,avatar_url))`;
-const STATS_COLS = 'id,user_id,type,name,place,lat,lng,price,quantity,rating,drunk_at,thumb_url,outing_id';
+const STATS_COLS = 'id,user_id,type,name,place,place_id,lat,lng,price,quantity,rating,note,drunk_at,created_at,thumb_url,outing_id';
 const OUT_SELECT = '*, author:profiles!outings_user_id_fkey(id,username,display_name,avatar_url), drinks(id,type,lat,lng,quantity,rating)';
 const OUT_DRINK_COLS = 'id,type,name,place,rating,note,photo_url,thumb_url,lat,lng,drunk_at,quantity';
 function normO(o) {
@@ -176,6 +176,46 @@ export async function createSupabaseApi() {
       if (after) q = q.gte('ended_at', after);
       if (since) q = q.gte('started_at', since);
       const { data, error } = await q; fail(error); return data.map(normO);
+    },
+
+    // Todas las rondas terminadas (ligero, para logros)
+    async allOutings() {
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await sb.from('outings').select('id,user_id,started_at,ended_at,distance_m')
+          .not('ended_at', 'is', null).order('started_at').range(from, from + 999);
+        fail(error); out.push(...data); if (data.length < 1000) break;
+      }
+      return out;
+    },
+
+    // ---------- Sitios ----------
+    async listPlaces() { const { data, error } = await sb.from('places').select('*').order('name'); fail(error); return data; },
+    async createPlace(p) { const { data, error } = await sb.from('places').insert(p).select().single(); fail(error); return data; },
+    async mergePlaces(target, sources) { const { error } = await sb.rpc('merge_places', { target, sources }); fail(error); },
+    async renamePlace(pid, name) { const { error } = await sb.rpc('rename_place', { pid, new_name: name }); fail(error); },
+    async updatePlace(id, patch) { const { error } = await sb.from('places').update(patch).eq('id', id); fail(error); },
+    async listReports() {
+      const { data, error } = await sb.from('place_reports').select('*').eq('status', 'open').order('created_at'); fail(error); return data;
+    },
+    async reportDuplicate(place_id, target_id) {
+      const { error } = await sb.from('place_reports').insert({ place_id, target_id }); fail(error);
+    },
+    async resolveReport(id, status) { const { error } = await sb.from('place_reports').update({ status }).eq('id', id); fail(error); },
+
+    // ---------- Logros del admin y ajustes ----------
+    async listAwards() { const { data, error } = await sb.from('awards').select('*'); fail(error); return data; },
+    async setAward(user_id, key, on) {
+      const { error } = on ? await sb.from('awards').upsert({ user_id, key })
+        : await sb.from('awards').delete().eq('user_id', user_id).eq('key', key);
+      fail(error);
+    },
+    async getSettings() {
+      const { data, error } = await sb.from('settings').select('key,value'); fail(error);
+      return Object.fromEntries(data.map(r => [r.key, r.value]));
+    },
+    async setSetting(key, value) {
+      const { error } = await sb.from('settings').upsert({ key, value, updated_at: new Date().toISOString() }); fail(error);
     },
 
     // Todas las filas (paginando de 1000 en 1000) para estadísticas
