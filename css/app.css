@@ -539,15 +539,16 @@ input[type="datetime-local"] { min-height: 50px; }
 
 /* ================= Decoraciones del avatar ================= */
 .avw { position: relative; display: inline-block; background: none !important; border-radius: 0 !important; overflow: visible !important; flex: none; }
-.avw > .av { display: block; }
-.avw::after { position: absolute; pointer-events: none; line-height: 1; }
+.avw > .av { position: relative; z-index: 1; }
+.avw > img.av { display: block; }
+.avw::after { position: absolute; pointer-events: none; line-height: 1; z-index: 2; }
 .deco-gorro::after { content: ''; width: calc(var(--s) * .78); height: calc(var(--s) * .62); left: 34%; top: calc(var(--s) * -.36); transform: rotate(18deg);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 50'%3E%3Cpath d='M6 40C12 18 26 4 44 6c8 1 12 8 14 18-6-6-12-7-16-4L18 40Z' fill='%23D7263D'/%3E%3Crect x='2' y='36' width='44' height='12' rx='6' fill='%23fff'/%3E%3Ccircle cx='57' cy='26' r='6' fill='%23fff'/%3E%3C/svg%3E") no-repeat center/contain; }
 .deco-crown::after { content: '👑'; font-size: calc(var(--s) * .5); left: 50%; top: calc(var(--s) * -.34); transform: translateX(-50%) rotate(-8deg); filter: drop-shadow(0 2px 3px #0008); }
 .deco-nose::after { content: ''; width: calc(var(--s) * .26); height: calc(var(--s) * .26); border-radius: 50%; left: 50%; top: 52%; transform: translate(-50%, -50%);
   background: radial-gradient(circle at 35% 35%, #ff8a8a, #e3001b 60%, #8e0010); box-shadow: 0 0 8px #ff2a2aaa; }
 .deco-elf::before, .deco-elf::after { content: ''; position: absolute; width: calc(var(--s) * .3); height: calc(var(--s) * .4); top: 18%;
-  background: #f2b48c; border: 2px solid #3b8d3b; pointer-events: none; z-index: -1; }
+  background: #f2b48c; border: 2px solid #3b8d3b; pointer-events: none; z-index: 0; }
 .deco-elf::before { left: calc(var(--s) * -.2); border-radius: 100% 0 60% 0; transform: rotate(-25deg); }
 .deco-elf::after { right: calc(var(--s) * -.2); border-radius: 0 100% 0 60%; transform: rotate(25deg); }
 
