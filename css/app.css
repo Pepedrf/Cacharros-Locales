@@ -629,3 +629,56 @@ input[type="datetime-local"] { min-height: 50px; }
 .dopt { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 8px; align-items: center; padding: 6px 0; }
 .dopt input { width: 18px; height: 18px; accent-color: var(--amber); }
 .dopt small { color: var(--mu); }
+
+/* ================= Pantalla de Logros ================= */
+a.vit { color: inherit; }
+.vit-more { display: block; text-align: right; font-size: 13px; font-weight: 600; color: var(--amber); margin-top: 10px; }
+.logros-pg, .logro { padding-bottom: 28px; }
+.lg-who { padding: 6px 16px 12px; }
+.howrank { cursor: pointer; }
+.howrank summary { font-weight: 700; font-size: 14px; color: var(--amber); list-style: none; }
+.howrank summary::-webkit-details-marker { display: none; }
+.howrank summary::after { content: ' ›'; }
+.howrank[open] summary::after { content: ' ˅'; }
+.howrank p { margin: 10px 0 6px; }
+.howrank .rk { vertical-align: -3px; }
+.lsum { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 16px 6px; background: var(--s1); border: 1px solid var(--line); border-radius: 16px; }
+.lsum div { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; }
+.lsum div + div { border-left: 1px solid var(--line); }
+.lsum b { font: 800 22px var(--f-display); } .lsum b small { font-size: 13px; color: var(--mu); font-weight: 600; }
+.lsum span { font-size: 11px; color: var(--mu); text-transform: uppercase; letter-spacing: .05em; }
+.lgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0 16px; }
+.lgrid.three { grid-template-columns: repeat(3, 1fr); }
+.ltile { --b: #3a424c; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 14px 8px 10px; border-radius: 16px; color: var(--tx);
+  background: var(--s1); border: 1px solid var(--line); position: relative; min-width: 0; }
+.ltile:active { transform: scale(.98); }
+.lt-e { font-size: 34px; line-height: 1.1; filter: grayscale(1); opacity: .45; }
+.ltile b { font-size: 13.5px; line-height: 1.2; }
+.ltile small { font-size: 11.5px; color: var(--mu); line-height: 1.25; }
+.ltile .stars { font-size: 12px; }
+.ltile .rt-bar { width: 100%; margin-top: 4px; }
+.ltile.got .lt-e { filter: none; opacity: 1; }
+.ltile.got { border-color: color-mix(in srgb, var(--b) 60%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--b) 16%, var(--s1)), var(--s1)); }
+.ltile.s1 { --b: #CD7F32; } .ltile.s2 { --b: #D6DDE4; } .ltile.s3 { --b: #FFD24A; } .ltile.s4 { --b: #B9F2FF; }
+.ltile.s4 .rt-bar i { background: #B9F2FF; }
+.ltile.legend { border-style: dashed; border-color: #4a4230; }
+.ltile.legend.got { --b: #FFD24A; border-style: solid; box-shadow: 0 0 16px #ffd24a22; }
+.ltile.single.got { --b: #4EA8DE; }
+/* Detalle de un logro */
+.lhero { margin: 8px 16px 12px; padding: 22px 16px 18px; border-radius: 22px; text-align: center; background: var(--s1); border: 1px solid var(--line); }
+.lhero.got { background: radial-gradient(120% 90% at 50% 0%, #2d2716, var(--s1) 70%); border-color: #5a4a1e; }
+.lhero.legend.got { border-color: #FFD24A; box-shadow: 0 0 24px #ffd24a22; }
+.lh-e { font-size: 64px; display: block; line-height: 1.1; filter: grayscale(1); opacity: .5; }
+.lhero.got .lh-e { filter: drop-shadow(0 6px 14px #0008); opacity: 1; }
+.lhero h1 { font-size: 26px; margin: 6px 0 2px; }
+.lh-st .stars { font-size: 22px; letter-spacing: 2px; }
+.lh-s { margin: 4px 0 0; color: #cfd5dc; font-size: 14px; }
+.how { margin: 0 0 8px; font-size: 15px; line-height: 1.5; color: #dfe4ea; }
+.lprog { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.lprog b { font: 900 38px var(--f-display); color: var(--amber); line-height: 1; }
+.lprog span { color: var(--mu); font-size: 14px; }
+.rc-bar.big { height: 10px; margin-bottom: 8px; }
+.rc-bar.big i { background: linear-gradient(90deg, #c88a00, var(--amber)); }
+.logro .btn { display: flex; margin: 0 16px 12px; }
+.logro .board .b-who > span:not(.av) { gap: 2px; }
+.logro .board .stars { font-size: 11px; }
