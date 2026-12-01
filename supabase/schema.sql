@@ -194,3 +194,173 @@ create policy "outings_insert" on public.outings for insert to authenticated wit
 create policy "outings_update" on public.outings for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "outings_delete" on public.outings for delete to authenticated using (user_id = auth.uid());
 notify pgrst, 'reload schema';
+
+-- =====================================================================
+--  SITIOS UNIFICADOS · LOGROS · EVENTOS · PANEL DE ADMIN  (seguro de ejecutar varias veces)
+-- =====================================================================
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+alter table public.profiles add column if not exists showcase jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(showcase) = 'array' and jsonb_array_length(showcase) <= 5);
+
+create or replace function public.is_admin() returns boolean
+language sql security definer set search_path = '' stable as $$
+  select coalesce((select is_admin from public.profiles where id = auth.uid()), false);
+$$;
+grant execute on function public.is_admin() to authenticated;
+
+-- Nadie puede hacerse admin a sí mismo desde la app
+create or replace function public.protect_admin_flag() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.is_admin is distinct from old.is_admin and auth.uid() is not null and not public.is_admin() then
+    new.is_admin := old.is_admin;
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_protect_admin on public.profiles;
+create trigger profiles_protect_admin before update on public.profiles
+  for each row execute function public.protect_admin_flag();
+
+-- Nombre normalizado (sin tildes, minúsculas, espacios simples)
+create or replace function public.norm_place(t text) returns text
+language sql immutable set search_path = '' as $$
+  select trim(regexp_replace(lower(translate(coalesce(t, ''),
+    'ÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑÇáàäâéèëêíìïîóòöôúùüûñç',
+    'AAAAEEEEIIIIOOOOUUUUNCaaaaeeeeiiiioooouuuunc')), '\s+', ' ', 'g'));
+$$;
+
+-- ---------- Sitios (cada bar existe una sola vez) ----------
+create table if not exists public.places (
+  id          bigint generated always as identity primary key,
+  name        text not null check (char_length(name) between 1 and 80),
+  lat         double precision check (lat between -90 and 90),
+  lng         double precision check (lng between -180 and 180),
+  country     text,
+  aliases     text[] not null default '{}',
+  created_by  uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+alter table public.drinks add column if not exists place_id bigint references public.places(id) on delete set null;
+create index if not exists drinks_place_idx on public.drinks (place_id);
+
+-- Rellenar con lo que ya hay (una vez): un sitio por nombre distinto
+do $$ begin
+  if not exists (select 1 from public.places) then
+    insert into public.places (name, lat, lng, country, created_by, created_at)
+    select mode() within group (order by place), avg(lat), avg(lng),
+           case when avg(lat) is not null then 'ES' end,
+           (array_agg(user_id order by drunk_at))[1], min(drunk_at)
+    from public.drinks where place is not null and trim(place) <> ''
+    group by public.norm_place(place);
+  end if;
+  update public.drinks d set place_id = p.id, place = p.name from public.places p
+   where d.place_id is null and d.place is not null and public.norm_place(d.place) = public.norm_place(p.name);
+end $$;
+
+-- ---------- Avisos de "Esto está repetido" ----------
+create table if not exists public.place_reports (
+  id          bigint generated always as identity primary key,
+  place_id    bigint not null references public.places(id) on delete cascade,
+  target_id   bigint not null references public.places(id) on delete cascade,
+  user_id     uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  status      text not null default 'open' check (status in ('open','done','rejected')),
+  created_at  timestamptz not null default now()
+);
+
+-- ---------- Logros que da el admin (Santificado) ----------
+create table if not exists public.awards (
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  key         text not null check (char_length(key) between 1 and 40),
+  granted_at  timestamptz not null default now(),
+  primary key (user_id, key)
+);
+
+-- ---------- Ajustes generales (premio del evento, sitio del Escorpión…) ----------
+create table if not exists public.settings (
+  key         text primary key,
+  value       jsonb,
+  updated_at  timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.places, public.place_reports, public.awards, public.settings to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+alter table public.places        enable row level security;
+alter table public.place_reports enable row level security;
+alter table public.awards        enable row level security;
+alter table public.settings      enable row level security;
+
+drop policy if exists "places_read"   on public.places;
+drop policy if exists "places_insert" on public.places;
+drop policy if exists "places_admin"  on public.places;
+drop policy if exists "places_admin_d" on public.places;
+create policy "places_read"    on public.places for select to authenticated using (true);
+create policy "places_insert"  on public.places for insert to authenticated with check (created_by = auth.uid());
+create policy "places_admin"   on public.places for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "places_admin_d" on public.places for delete to authenticated using (public.is_admin());
+
+drop policy if exists "reports_read"   on public.place_reports;
+drop policy if exists "reports_insert" on public.place_reports;
+drop policy if exists "reports_admin"  on public.place_reports;
+drop policy if exists "reports_admin_d" on public.place_reports;
+create policy "reports_read"    on public.place_reports for select to authenticated using (true);
+create policy "reports_insert"  on public.place_reports for insert to authenticated with check (user_id = auth.uid());
+create policy "reports_admin"   on public.place_reports for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "reports_admin_d" on public.place_reports for delete to authenticated using (public.is_admin());
+
+drop policy if exists "awards_read"  on public.awards;
+drop policy if exists "awards_ins"   on public.awards;
+drop policy if exists "awards_del"   on public.awards;
+create policy "awards_read" on public.awards for select to authenticated using (true);
+create policy "awards_ins"  on public.awards for insert to authenticated with check (public.is_admin());
+create policy "awards_del"  on public.awards for delete to authenticated using (public.is_admin());
+
+drop policy if exists "settings_read" on public.settings;
+drop policy if exists "settings_ins"  on public.settings;
+drop policy if exists "settings_upd"  on public.settings;
+drop policy if exists "settings_del"  on public.settings;
+create policy "settings_read" on public.settings for select to authenticated using (true);
+create policy "settings_ins"  on public.settings for insert to authenticated with check (public.is_admin());
+create policy "settings_upd"  on public.settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "settings_del"  on public.settings for delete to authenticated using (public.is_admin());
+
+-- ---------- Unificar y renombrar (solo admin) ----------
+create or replace function public.merge_places(target bigint, sources bigint[]) returns void
+language plpgsql security definer set search_path = '' as $$
+declare t public.places;
+begin
+  if not public.is_admin() then raise exception 'Solo el admin puede unificar sitios'; end if;
+  select * into t from public.places where id = target;
+  if t.id is null then raise exception 'Sitio no encontrado'; end if;
+  sources := array_remove(sources, target);
+  update public.places p set
+    aliases = (select coalesce(array_agg(distinct a), '{}') from (
+        select unnest(t.aliases) a
+        union select name from public.places where id = any(sources)
+        union select unnest(aliases) from public.places where id = any(sources)) x
+      where public.norm_place(a) <> public.norm_place(t.name)),
+    lat = coalesce(p.lat, (select avg(lat) from public.places where id = any(sources))),
+    lng = coalesce(p.lng, (select avg(lng) from public.places where id = any(sources))),
+    country = coalesce(p.country, (select max(country) from public.places where id = any(sources)))
+  where p.id = target;
+  update public.drinks set place_id = target, place = t.name where place_id = any(sources);
+  delete from public.places where id = any(sources);
+end $$;
+
+create or replace function public.rename_place(pid bigint, new_name text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare old text;
+begin
+  if not public.is_admin() then raise exception 'Solo el admin puede renombrar sitios'; end if;
+  new_name := trim(new_name);
+  if char_length(new_name) not between 1 and 80 then raise exception 'Nombre no válido'; end if;
+  select name into old from public.places where id = pid;
+  if old is null then raise exception 'Sitio no encontrado'; end if;
+  update public.places set name = new_name,
+    aliases = (select coalesce(array_agg(distinct a), '{}') from (select unnest(aliases) a union select old) x
+               where public.norm_place(a) <> public.norm_place(new_name))
+  where id = pid;
+  update public.drinks set place = new_name where place_id = pid;
+end $$;
+grant execute on function public.merge_places(bigint, bigint[]) to authenticated;
+grant execute on function public.rename_place(bigint, text) to authenticated;
+notify pgrst, 'reload schema';
