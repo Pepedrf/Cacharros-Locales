@@ -807,7 +807,7 @@ a.vit { color: inherit; }
 .rr-m > small { color: var(--mu); font-size: 12.5px; line-height: 1.3; }
 .rr-lv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 4px; }
 .rr-lv span { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 9px; background: var(--s2); font-size: 12.5px; font-weight: 700; color: var(--mu); }
-.rr-lv i { font-style: normal; font-size: 10px; letter-spacing: -1px; color: #5a636e; }
+.rr-lv i { font-style: normal; font-size: 14px; line-height: 1; letter-spacing: 0; color: #7d8794; }
 .rr-lv span.on { color: var(--tx); background: color-mix(in srgb, #FFD24A 14%, var(--s2)); }
 .rr-lv span.on i { color: #FFD24A; }
 .rr-bar { height: 4px; border-radius: 4px; background: var(--s3); overflow: hidden; margin-top: 4px; }
