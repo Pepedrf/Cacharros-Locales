@@ -1247,7 +1247,7 @@ function weekCardHtml() {
   const pod = (b, n) => { const p = b && profileById(b.uid);
     return `<div class="wp p${n}">${p ? `<a href="#/u/${esc(p.username)}">${avatarHtml(p, n === 1 ? 64 : 48)}</a><b>${esc(p.display_name)}</b><small>${b.n}</small>` : `<span class="wp-empty"></span><b>—</b><small>&nbsp;</small>`}<i>${['', '👑', '🥈', '🥉'][n]}</i></div>`; };
   const me = cur.board.findIndex(b => b.uid === S.me.id), mine = cur.board[me];
-  let meTxt = 'Aún no has sumado nada esta semana';
+  let meTxt = 'Solo cuentan las bebidas con foto 📸';
   if (me === 0) meTxt = 'Vas 1.º 👑 ¡Aguanta!';
   else if (me > 0 && me < 3) meTxt = `Vas ${me + 1}.º · a ${cur.board[0].n - mine.n + 1} del 1.º`;
   else if (me >= 3) meTxt = `Vas ${me + 1}.º · a ${cur.board[2].n - mine.n + 1} del podio`;
