@@ -364,3 +364,6 @@ end $$;
 grant execute on function public.merge_places(bigint, bigint[]) to authenticated;
 grant execute on function public.rename_place(bigint, text) to authenticated;
 notify pgrst, 'reload schema';
+
+-- Tamaño de la cerveza (quinto, tercio, pinta, litro)
+alter table public.drinks add column if not exists size text check (size in ('quinto','tercio','pinta','litro'));
