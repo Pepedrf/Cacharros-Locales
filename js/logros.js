@@ -11,8 +11,8 @@ const hrs = (v) => `${(Math.floor(v * 10) / 10).toString().replace('.', ',')} h`
 
 // ---------- Catálogo ----------
 export const RETOS = [
-  { key: 'barril', e: '🍺', name: 'Barril sin fondo', desc: 'Cervezas en una misma ronda', levels: [5, 10, 15, 20], rule: 'Solo cuentan las que llevan foto y con 10 min o más entre una y otra.' },
-  { key: 'refrigerios', e: '🍹', name: 'Refrigerios', desc: 'Cacharros en una misma ronda', levels: [5, 7, 10, 12], rule: 'Solo cuentan los que llevan foto y con 10 min o más entre uno y otro.' },
+  { key: 'barril', e: '🍺', name: 'Barril sin fondo', desc: 'Cervezas en una misma ronda', levels: [5, 10, 15, 20], rule: 'Solo cuentan las que llevan foto.' },
+  { key: 'refrigerios', e: '🍹', name: 'Refrigerios', desc: 'Cacharros en una misma ronda', levels: [5, 7, 10, 12], rule: 'Solo cuentan los que llevan foto.' },
   { key: 'socio', e: '🏠', name: 'Socio de honor', desc: 'Bebidas en el mismo bar', levels: [10, 25, 50, 100] },
   { key: 'turista', e: '🧭', name: 'Turista', desc: 'Sitios distintos', levels: [10, 25, 50, 100] },
   { key: 'erasmus', e: '✈️', name: 'Erasmus', desc: 'Países distintos donde has bebido (España incluida)', levels: [2, 3, 4, 5] },
@@ -27,6 +27,8 @@ export const RETOS = [
   { key: 'explorador', e: '🔭', name: 'Explorador', desc: 'Bares estrenados: el primero de la peña en apuntar ahí', levels: [1, 5, 10, 25] },
   { key: 'constante', e: '📅', name: 'Constante', desc: 'Fines de semana seguidos bebiendo', levels: [2, 4, 8, 12] },
   { key: 'critico', e: '✍️', name: 'Crítico', desc: 'Reseñas escritas', levels: [5, 25, 50, 100] },
+  { key: 'rey', e: '👑', name: 'Rey de la semana', desc: 'Semanas ganadas', levels: [1, 3, 5, 10] },
+  { key: 'podio', e: '🔥', name: 'Fijo en el podio', desc: 'Semanas seguidas en el podio', levels: [2, 4, 8, 12] },
 ];
 export const LEGENDS = [
   { key: 'escorpion', e: '🦂', name: 'Escorpión', desc: 'Beberte una cerveza en el Escorpión' },
@@ -39,8 +41,10 @@ export const SINGLES = [
 ];
 // Explicación larga de cada logro (pantalla de detalle)
 export const HOW = {
- "barril": "Cervezas en una misma ronda, con foto y 10 min entre una y otra.",
- "refrigerios": "Cacharros en una misma ronda, con foto y 10 min entre uno y otro.",
+ "barril": "Cervezas con foto en una misma ronda.",
+ "refrigerios": "Cacharros con foto en una misma ronda.",
+ "rey": "Semanas en las que has sido el que más ha bebido.",
+ "podio": "Semanas seguidas terminando en el top 3.",
  "socio": "Bebidas en tu bar más repetido.",
  "turista": "Sitios distintos donde has apuntado algo.",
  "erasmus": "Países donde has bebido, España incluida.",
@@ -77,11 +81,6 @@ export const nextRank = (points) => RANKS.find(r => r.min > points) || null;
 
 // ---------- Utilidades ----------
 const ts = (iso) => new Date(iso).getTime();
-function spacedCount(ds) {
-  let n = 0, last = -Infinity;
-  for (const t of ds.map(d => ts(d.drunk_at)).sort((a, b) => a - b)) if (t - last >= 10 * MIN) { n++; last = t; }
-  return n;
-}
 // Serie [tiempo, valor] → mejor valor acumulado (monótono)
 function running(events) {
   events.sort((a, b) => a[0] - b[0]);
@@ -97,7 +96,7 @@ export const placeKey = (d) => d.place_id != null ? 'p' + d.place_id : d.place ?
 
 // ---------- Cálculo ----------
 // data: { rows (todas las bebidas), outings (terminadas), places, awards, settings }
-export function computeAll({ rows, outings = [], places = [], awards = [], settings = {} }) {
+export function computeAll({ rows, outings = [], places = [], awards = [], settings = {}, weekly = new Map() }) {
   const placeById = new Map(places.map(p => [String(p.id), p]));
   const escPlace = settings.escorpion_place_id != null ? String(settings.escorpion_place_id) : null;
   const asc = [...rows].sort((a, b) => a.drunk_at.localeCompare(b.drunk_at));
@@ -111,7 +110,7 @@ export function computeAll({ rows, outings = [], places = [], awards = [], setti
   }
   for (const o of outings) { if (!outByUser.has(o.user_id)) outByUser.set(o.user_id, []); outByUser.get(o.user_id).push(o); }
   const result = new Map();
-  const uids = new Set([...byUser.keys(), ...outByUser.keys(), ...awards.map(a => a.user_id)]);
+  const uids = new Set([...byUser.keys(), ...outByUser.keys(), ...awards.map(a => a.user_id), ...weekly.keys()]);
   for (const uid of uids) {
     const ds = byUser.get(uid) || [];
     const os = (outByUser.get(uid) || []).map(o => ({ ...o, ds: drinksByOuting.get(String(o.id)) || [] }))
@@ -119,8 +118,10 @@ export function computeAll({ rows, outings = [], places = [], awards = [], setti
     const oEnd = (o) => ts(o.ended_at || o.ds[o.ds.length - 1].drunk_at);
     const S = {};
     const perOuting = (f, min = 1) => running(os.filter(o => o.ds.length >= min).map(o => [oEnd(o), f(o), o.id]));
-    S.barril = perOuting(o => spacedCount(o.ds.filter(d => d.type === 'cerveza' && d.thumb_url)));
-    S.refrigerios = perOuting(o => spacedCount(o.ds.filter(d => d.type === 'copa' && d.thumb_url)));
+    S.barril = perOuting(o => o.ds.filter(d => d.type === 'cerveza' && d.thumb_url).length);
+    S.refrigerios = perOuting(o => o.ds.filter(d => d.type === 'copa' && d.thumb_url).length);
+    S.rey = weekly.get(uid)?.wins || [];
+    S.podio = weekly.get(uid)?.pods || [];
     S.coleccionista = perOuting(o => new Set(o.ds.filter(d => d.type !== 'otro').map(d => d.type)).size);
     S.maratoniano = perOuting(o => (o.distance_m || 0) / 1000, 3);
     S.saltabares = perOuting(o => new Set(o.ds.map(placeKey).filter(Boolean)).size);

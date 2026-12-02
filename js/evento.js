@@ -21,17 +21,16 @@ export const PODIUM = [
 ];
 
 const ts = (iso) => new Date(iso).getTime();
-// Cuenta: todo menos «Otro», con foto y con 10 min o más entre dos bebidas de la misma persona
+// Cuenta: todo menos «Otro», con foto
 export function computeEvent(rows, profiles, ev = NAVIDAD, now = new Date()) {
   const s = ev.start.getTime(), e = ev.end.getTime();
   const valid = rows.filter(d => d.type !== 'otro' && d.thumb_url && ts(d.drunk_at) >= s && ts(d.drunk_at) < e
     && (!d.created_at || (ts(d.created_at) >= s - 3600e3 && ts(d.created_at) < e + 12 * 3600e3)))
     .sort((a, b) => ts(a.drunk_at) - ts(b.drunk_at));
-  const last = new Map(), per = new Map(), counted = [];
+  const per = new Map(), counted = [];
   for (const d of valid) {
     const t = ts(d.drunk_at);
-    if (t - (last.get(d.user_id) ?? -Infinity) < 10 * 60e3) continue;
-    last.set(d.user_id, t); counted.push(d);
+    counted.push(d);
     const x = per.get(d.user_id) || { n: 0, at: 0 }; x.n++; x.at = t; per.set(d.user_id, x);
   }
   const total = counted.length;

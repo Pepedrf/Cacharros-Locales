@@ -61,16 +61,27 @@ function avatarInner(p, size) {
   return `<span class="av av-txt" style="${style};--c:${AV_COLORS[h % AV_COLORS.length]}">${esc(initials)}</span>`;
 }
 
+// Tamaños de cerveza (litros aproximados)
+export const SIZES = [
+  { id: 'quinto', label: 'Quinto', l: 0.2 }, { id: 'tercio', label: 'Tercio', l: 0.33 },
+  { id: 'pinta', label: 'Pinta', l: 0.5 }, { id: 'litro', label: 'Litro', l: 1 },
+];
+export const SIZE = Object.fromEntries(SIZES.map(s => [s.id, s]));
+export const litersOf = (r) => r.type === 'cerveza' && SIZE[r.size] ? SIZE[r.size].l * (r.quantity || 1) : 0;
+export const fmtL = (v) => `${(Math.round(v * 10) / 10).toString().replace('.', ',')} L`;
+// Lunes 00:00 de la semana de una fecha
+export const weekStartOf = (t = Date.now()) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); };
+
 export function periodSince(period) {
   const now = new Date();
-  if (period === 'week') return new Date(Date.now() - 7 * 86400e3);
+  if (period === 'week') return weekStartOf();
   if (period === 'month') return new Date(now.getFullYear(), now.getMonth(), 1);
   if (period === 'year') return new Date(now.getFullYear(), 0, 1);
   return null;
 }
 export const PERIODS = [
-  { id: 'all', label: 'Siempre' }, { id: 'year', label: 'Este año' },
-  { id: 'month', label: 'Este mes' }, { id: 'week', label: '7 días' },
+  { id: 'week', label: 'Semana' }, { id: 'month', label: 'Mes' },
+  { id: 'year', label: 'Año' }, { id: 'all', label: 'Siempre' },
 ];
 
 // ---------- Imágenes: se comprimen en el móvil antes de subirlas ----------

@@ -152,8 +152,8 @@ export function createDemoApi() {
     async deleteComment(id) { db.comments = db.comments.filter(c => c.id !== id); save(); },
     async statsRows() {
       return wait([...db.drinks].sort((a, b) => b.drunk_at.localeCompare(a.drunk_at))
-        .map(({ id, user_id, type, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id }) =>
-          ({ id, user_id, type, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id })));
+        .map(({ id, user_id, type, size, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id }) =>
+          ({ id, user_id, type, size, name, place, place_id, lat, lng, price, quantity, rating, note, drunk_at, created_at, thumb_url, outing_id })));
     },
     async allOutings() {
       return wait(db.outings.filter(o => o.ended_at).map(({ id, user_id, started_at, ended_at, distance_m }) => ({ id, user_id, started_at, ended_at, distance_m })));

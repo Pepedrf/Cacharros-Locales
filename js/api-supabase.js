@@ -5,7 +5,7 @@ const AUTHOR = 'author:profiles!drinks_user_id_fkey(id,username,display_name,ava
 const LIST_SELECT = `*, ${AUTHOR}, likes(user_id), comments(count)`;
 const DETAIL_SELECT = `*, ${AUTHOR}, likes(user_id, profile:profiles(id,username,display_name,avatar_url)),
   comments(id, body, created_at, user_id, author:profiles(id,username,display_name,avatar_url))`;
-const STATS_COLS = 'id,user_id,type,name,place,place_id,lat,lng,price,quantity,rating,note,drunk_at,created_at,thumb_url,outing_id';
+const STATS_COLS = 'id,user_id,type,size,name,place,place_id,lat,lng,price,quantity,rating,note,drunk_at,created_at,thumb_url,outing_id';
 const OUT_SELECT = '*, author:profiles!outings_user_id_fkey(id,username,display_name,avatar_url), drinks(id,type,lat,lng,quantity,rating)';
 const OUT_DRINK_COLS = 'id,type,name,place,rating,note,photo_url,thumb_url,lat,lng,drunk_at,quantity';
 function normO(o) {

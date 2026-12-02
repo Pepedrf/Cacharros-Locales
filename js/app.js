@@ -1,11 +1,12 @@
 import { CONFIG } from './config.js';
-import { TYPES, TYPE, PERIODS, esc, fmtMoney, fmtNum, timeAgo, fmtDateTime, monthLabel, toLocalInput,
+import { TYPES, TYPE, PERIODS, SIZES, SIZE, fmtL, esc, fmtMoney, fmtNum, timeAgo, fmtDateTime, monthLabel, toLocalInput,
   ratingClass, normName, avatarHtml, setAvatarDeco, periodSince, processImage, processAvatar } from './util.js';
 import * as ST from './stats.js';
 import { getPosition, geoGranted, round5, nearbyVenues, fmtDist, distance, countryOf, matchPlace, duplicateGroups, pairKey } from './geo.js';
 import * as RD from './ronda.js';
 import * as LG from './logros.js';
 import * as EV from './evento.js';
+import * as SW from './semana.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -96,7 +97,8 @@ function media(d, thumb = false) {
 }
 const score = (r, cls = '') => `<span class="score ${ratingClass(r)} ${cls}">${r}</span>`;
 const tchip = (d) => { const t = TYPE[d.type] || TYPE.otro;
-  return `<span class="tchip" style="--c:${t.color}">${t.emoji} ${t.label}${d.quantity > 1 ? ` <b>×${d.quantity}</b>` : ''}</span>`; };
+  const label = d.type === 'cerveza' && SIZE[d.size] ? SIZE[d.size].label : t.label;
+  return `<span class="tchip" style="--c:${t.color}">${t.emoji} ${label}${d.quantity > 1 ? ` <b>×${d.quantity}</b>` : ''}</span>`; };
 function likeBtn(d) {
   const on = d.like_ids.includes(S.me.id);
   return `<button class="act like ${on ? 'on' : ''}" data-action="like" data-id="${esc(d.id)}" aria-pressed="${on}" aria-label="Brindar">
@@ -366,7 +368,8 @@ async function viewForm(editId) {
 
   view().innerHTML = `
   <form id="dform" class="dform quick" novalidate>
-    ${inRonda ? `<a class="rbanner live sm" href="#/ronda"><span class="rb-dot"></span><span><b>Se añadirá a tu ronda en curso</b></span></a>` : ''}
+    ${inRonda ? `<a class="rbanner live sm" href="#/ronda"><span class="rb-dot"></span><span><b>Se añadirá a tu ronda en curso</b></span></a>`
+      : !editId ? `<button type="button" class="offronda" data-action="ask-ronda">Fuera de ronda · <b>Empezar una</b></button>` : ''}
     <div class="photo-pick ${st.existing ? 'has' : ''}" id="pp">
       <img id="photoPrev" alt="" ${st.existing ? `src="${esc(st.existing)}"` : 'hidden'}>
       <div class="pp-empty">
@@ -377,7 +380,8 @@ async function viewForm(editId) {
     </div>
 
     <div class="field"><span class="lbl">¿Qué es?</span>
-      <div class="types">${TYPES.map(t => `<button type="button" class="type-btn" data-type="${t.id}" style="--c:${t.color}"><span>${t.emoji}</span>${t.label}</button>`).join('')}</div></div>
+      <div class="types">${TYPES.map(t => `<button type="button" class="type-btn" data-type="${t.id}" style="--c:${t.color}"><span>${t.emoji}</span>${t.label}</button>`).join('')}</div>
+      <div class="sizes" id="sizes" hidden>${SIZES.map(z => `<button type="button" data-size="${z.id}">${z.label}</button>`).join('')}</div></div>
 
     <div class="field"><span class="lbl">Nota <b id="rateOut" class="rate-out"></b></span>
       <div class="rate" role="radiogroup">${Array.from({ length: 10 }, (_, i) => `<button type="button" class="${ratingClass(i + 1)}" data-rate="${i + 1}" role="radio">${i + 1}</button>`).join('')}</div></div>
@@ -397,7 +401,10 @@ async function viewForm(editId) {
     <div class="form-foot"><button class="btn primary big" id="saveBtn" type="submit">${d ? 'Guardar cambios' : 'Apuntar 🍻'}</button></div>
   </form>`;
 
-  const paintType = () => { $$('.type-btn').forEach(b => b.classList.toggle('on', b.dataset.type === st.type)); };
+  if (st.size === undefined) { st.size = d?.size ?? null; if (!d) { try { st.size = localStorage.getItem('cl_lastSize') || null; } catch { } } }
+  const paintType = () => { $$('.type-btn').forEach(b => b.classList.toggle('on', b.dataset.type === st.type));
+    $('#sizes').hidden = st.type !== 'cerveza'; $$('[data-size]').forEach(b => b.classList.toggle('on', b.dataset.size === st.size)); };
+  $('#sizes').onclick = (e) => { const b = e.target.closest('[data-size]'); if (b) { st.size = st.size === b.dataset.size ? null : b.dataset.size; paintType(); } };
   const paintRate = () => {
     $$('.rate button').forEach(b => { const v = +b.dataset.rate; b.classList.toggle('on', v === st.rating); b.classList.toggle('fill', st.rating && v <= st.rating); b.setAttribute('aria-checked', v === st.rating); });
     $('#rateOut').textContent = st.rating ? `${st.rating}/10 · ${['', 'Imbebible', 'Horrible', 'Muy mala', 'Mala', 'Pasable', 'Correcta', 'Buena', 'Muy buena', 'Brutal', 'Perfecta'][st.rating]}` : '';
@@ -411,6 +418,7 @@ async function viewForm(editId) {
     $('#whenTxt').textContent = st.when ? fmtDateTime(st.when.toISOString()) : 'ahora mismo'; };
 
   // ---- Sitio: sugerencias de la peña (★) + bares cercanos de OpenStreetMap ----
+  if (!editId && !S.outing) askRonda();
   $('#dlPlaces').innerHTML = [...S.places].sort((a, b) => (cntBy.get(String(b.id)) || 0) - (cntBy.get(String(a.id)) || 0))
     .slice(0, 60).map(p => `<option value="${esc(p.name)}">`).join('');
   const near = $('#near');
@@ -471,7 +479,7 @@ async function viewForm(editId) {
     if (!st.rating) return toast('Ponle nota del 1 al 10', 'err');
     const placeName = $('#fPlace').value.trim();
     if (!placeName) { $('#fPlace').focus(); return toast('¿Dónde estás? Elige o escribe el sitio', 'err'); }
-    const data = { type: st.type, rating: st.rating, note: $('#fNote').value.trim() || null, place: placeName,
+    const data = { type: st.type, size: st.type === 'cerveza' ? st.size || null : null, rating: st.rating, note: $('#fNote').value.trim() || null, place: placeName,
       drunk_at: (st.when || new Date()).toISOString() };
     const chosen = (st.placeCoords && st.placeCoords.name === placeName) ? st.placeCoords : null;
     const btn = $('#saveBtn'); btn.disabled = true; btn.classList.add('busy');
@@ -514,7 +522,7 @@ async function viewForm(editId) {
       if (c) { data.lat = round5(c.lat); data.lng = round5(c.lng); }
       if (inRonda) { data.outing_id = S.outing.id; const t = here || c; if (t) S.tracker?.add(t.lat, t.lng, 0, true); }
       await S.api.createDrink(data, st.photo);
-      try { localStorage.setItem('cl_lastType', st.type); } catch { }
+      try { localStorage.setItem('cl_lastType', st.type); if (st.type === 'cerveza' && st.size) localStorage.setItem('cl_lastSize', st.size); } catch { }
       invalidate(); celebrate(prev);
       if (inRonda) {
         S.outing.drink_count = (S.outing.drink_count || 0) + 1; scheduleSync(true);
@@ -536,9 +544,9 @@ function statBlock(sum) {
   return `
   <div class="bigstats">
     <div><b>${sum.total}</b><small>Total</small></div>
-    <div><b>${sum.byType.cerveza}</b><small>🍺 Cervezas</small></div>
+    <div><b>${sum.byType.cerveza}</b><small>🍺 Cervezas${sum.liters ? ` · ${fmtL(sum.liters)}` : ''}</small></div>
     <div><b>${sum.byType.copa}</b><small>🍹 Cacharros</small></div>
-    <div><b>${sum.avgRating == null ? '—' : fmtNum(sum.avgRating)}</b><small>★ Media</small></div>
+    <div><b>${sum.places}</b><small>📍 Sitios</small></div>
   </div>
 `;
 }
@@ -566,6 +574,7 @@ async function viewProfile(username) {
       ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
       </div></div>
     ${vitrinaHtml(p, isMe)}
+    ${palmaresHtml(p.id)}
     <div id="pPeriod">${periodChips(period)}</div>
     <div id="pStats"></div>
     ${favs.length ? `<div class="panel"><h4>${isMe ? 'Tus' : 'Sus'} favoritas</h4><div class="favs">${favs.map(r => `<a class="fav" href="#/d/${esc(r.id)}">${media(r, true)}${score(r.rating)}<span>${esc(r.name || TYPE[r.type]?.label || '')}</span></a>`).join('')}</div></div>` : ''}
@@ -619,15 +628,17 @@ const SORTS = [
   { id: 'total', label: 'Total', val: u => u.total, fmt: v => v },
   { id: 'cerveza', label: '🍺 Cervezas', val: u => u.byType.cerveza, fmt: v => v },
   { id: 'copa', label: '🍹 Cacharros', val: u => u.byType.copa, fmt: v => v },
-  { id: 'avg', label: '★ Nota media', val: u => u.avgRating ?? -1, fmt: v => v < 0 ? '—' : fmtNum(v) },
+  { id: 'litros', label: '🍺 Litros', val: u => u.liters, fmt: v => v ? fmtL(v) : '—' },
   { id: 'logros', label: '🏅 Logros', val: u => achOf(u.profile.id).points, fmt: v => `${v} pts` },
 ];
 async function viewRanking() {
   setTab('ranking'); setHeader({ right: `<a class="icon-btn" href="#/pena" aria-label="La peña">${I.users}</a>` });
   view().innerHTML = loading();
   const [all, outs] = await Promise.all([getRows(), S.api.listOutings({ limit: 300 }).catch(() => []), loadWorld().catch(() => {})]);
-  let period = 'month', sort = 'total';
-  view().innerHTML = `<section class="ranking"><h1 class="page-h">Ranking</h1><div id="rPeriod"></div><div id="rBody"></div></section>`;
+  let period = 'week', sort = 'total';
+  view().innerHTML = `<section class="ranking"><h1 class="page-h">Ranking</h1>${weekCardHtml()}${lastWeekHtml()}<div id="rPeriod"></div><div id="rBody"></div></section>`;
+  const tick = setInterval(() => { const el = $('#wcd'); if (!el) return; const l = SW.timeLeft(S.weeks.current.we); el.textContent = l.txt;
+    if (l.ms <= 0) { clearInterval(tick); invalidate(); route(); } }, 1000);
   const paint = () => {
     $('#rPeriod').innerHTML = periodChips(period);
     const since = periodSince(period);
@@ -638,7 +649,6 @@ async function viewRanking() {
     users.sort((a, b) => so.val(b) - so.val(a) || b.total - a.total);
     const maxT = Math.max(1, ...users.map(u => u.total));
     const places = ST.topPlaces(rs, 8);
-    const tops = [...rs].sort((a, b) => b.rating - a.rating || (b.thumb_url ? 1 : 0) - (a.thumb_url ? 1 : 0) || b.drunk_at.localeCompare(a.drunk_at)).slice(0, 6);
     const os = outs.filter(o => !since || new Date(o.started_at) >= since).map(o => ({ o, st: RD.outingStats(o) }));
     const totN = os.reduce((s, x) => s + x.st.n, 0), totMin = os.reduce((s, x) => s + (x.st.n ? x.st.mins : 0), 0);
     const pick = (arr, f) => arr.reduce((m, x) => (!m || f(x) > f(m)) ? x : m, null);
@@ -651,7 +661,7 @@ async function viewRanking() {
     $('#rBody').innerHTML = `
       <div class="tiles">
         <div class="tile"><small>Bebidas</small><b>${sum.total}</b></div>
-        <div class="tile"><small>Nota media</small><b>${sum.avgRating == null ? '—' : fmtNum(sum.avgRating)}</b></div>
+        <div class="tile"><small>Litros de cerveza</small><b>${sum.liters ? fmtL(sum.liters) : '—'}</b></div>
       </div>
       <div class="panel">
         <h4>La tabla</h4>
@@ -662,9 +672,6 @@ async function viewRanking() {
             <span class="minibar">${TYPES.filter(t => u.byType[t.id]).map(t => `<i style="width:${(u.byType[t.id] / maxT) * 100}%;background:${t.color}"></i>`).join('')}</span></span></a>
           <span class="b-val">${so.fmt(so.val(u))}</span></li>`).join('')}</ol>
       </div>
-      <div class="panel"><h4>Top bebidas</h4>
-        ${tops.length ? `<div class="favs six">${tops.map(r => `<a class="fav" href="#/d/${esc(r.id)}">${media(r, true)}${score(r.rating)}<span>${esc(profileById(r.user_id)?.display_name || '')}</span></a>`).join('')}</div>`
-          : `<p class="muted small">Sin datos en este periodo.</p>`}</div>
       <div class="panel"><h4>Los bares</h4>
         ${places.length ? `<ol class="list">${places.map(p => { const pl = S.places.find(x => normName(x.name) === normName(p.place)); return `<li><span class="l-e">${I.pin}</span>
           <a class="l-main" ${pl ? `href="#/s/${esc(pl.id)}"` : ''}><b>${esc(p.place)}</b><small>${p.drinks} ${p.drinks === 1 ? 'bebida' : 'bebidas'} · ${p.visits === 1 ? '1 vez' : p.visits + ' veces'}</small></a>
@@ -682,7 +689,7 @@ async function viewRanking() {
     const pc = e.target.closest('[data-period]'); if (pc) { period = pc.dataset.period; paint(); }
     const sc = e.target.closest('[data-sort]'); if (sc) { sort = sc.dataset.sort; paint(); }
   };
-  S.cleanup = () => { view().onclick = null; };
+  S.cleanup = () => { view().onclick = null; clearInterval(tick); };
 }
 
 // ---------- Ronda de bares (modo Strava) ----------
@@ -720,6 +727,15 @@ function updatePill() {
 }
 setInterval(updatePill, 20000);
 
+// Pregunta al apuntar fuera de ronda
+const NO_RONDA_KEY = 'cl_noronda_until';
+async function askRonda(force = false) {
+  if (!force) { try { if (Date.now() < +(localStorage.getItem(NO_RONDA_KEY) || 0)) return; } catch { } }
+  const ans = await choiceSheet(`<span class="ask-e">🗺️</span><b>Estás fuera de ronda</b><br><span class="muted">¿Empezáis una ahora? Se grabará la ruta y esta bebida será la primera.</span>`,
+    [{ label: 'Empezar ronda', value: 'yes', cls: 'primary' }, { label: 'Solo apuntar esto', value: 'no' }]);
+  if (ans === 'yes') return startRonda();
+  if (ans === 'no') { try { localStorage.setItem(NO_RONDA_KEY, String(Date.now() + 4 * 3600e3)); } catch { } }
+}
 async function startRonda() {
   const btn = $('[data-action="start-ronda"]'); btn?.classList.add('busy');
   let pos = null;
@@ -891,7 +907,8 @@ async function loadWorld(force = false) {
     S.api.allOutings().catch(() => []), S.api.listPlaces().catch(() => S.places || []),
     S.api.listAwards().catch(() => []), S.api.getSettings().catch(() => ({}))]);
   S.places = places; S.settings = settings;
-  S.ach = LG.computeAll({ rows, outings, places, awards, settings });
+  S.weeks = SW.computeWeeks(rows); S.weekly = SW.weeklyStats(S.weeks);
+  S.ach = LG.computeAll({ rows, outings, places, awards, settings, weekly: S.weekly });
   S.ev = EV.computeEvent(rows, S.profiles);
   S.world = { rows, outings, places, awards, settings }; S.worldAt = Date.now();
   return S.world;
@@ -902,7 +919,8 @@ const SHIELD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 5
 function rankChip(uid, full = false) {
   if (!S.ach) return '';
   const a = achOf(uid), r = a.rank;
-  return `<span class="rk rk-${r.id}${full ? ' full' : ''}" title="${esc(r.name)} · ${a.points} puntos">${SHIELD}${full ? `<b>${esc(r.name)}</b>` : ''}</span>`;
+  const wm = SW.marksOf(uid, S.weeks, S.weekly).map(m => `<span class="wm" title="${esc(m.t)}">${m.e}</span>`).join('');
+  return `<span class="rk rk-${r.id}${full ? ' full' : ''}" title="${esc(r.name)} · ${a.points} puntos">${SHIELD}${full ? `<b>${esc(r.name)}</b>` : ''}</span>${wm}`;
 }
 const allBadges = (uid) => [...LG.badgesOf(achOf(uid)), ...EV.eventBadges(uid, S.ev)];
 function showcaseOf(p) {
@@ -960,17 +978,20 @@ async function viewLogros(username) {
   const p = isMe ? S.me : (S.profiles.find(x => x.username === username) || await S.api.getProfile(username));
   if (!p) { view().innerHTML = empty('🤷', 'Este perfil no existe'); return; }
   const a = achOf(p.id);
-  const tile = (code, e, name, cls, extra) => `<a class="ltile ${cls}" href="${logroHref(code, p)}"><span class="lt-e">${e}</span><b>${esc(name)}</b>${extra}</a>`;
-  const legends = LG.LEGENDS.map(l => tile('l-' + l.key, l.e, l.name, 'legend ' + (a.legends[l.key] ? 'got' : ''), starsTxt(a.legends[l.key] ? 5 : 0, 5))).join('');
+  const legends = LG.LEGENDS.map(l => { const t = a.legends[l.key];
+    return `<a class="emb ${t ? 'got' : ''}" href="${logroHref('l-' + l.key, p)}"><span class="emb-c"><span>${l.e}</span>${t ? '' : '<i>🔒</i>'}</span><b>${esc(l.name)}</b></a>`; }).join('');
   const retos = LG.RETOS.map(r => { const x = a.retos[r.key], pr = retoProgress(r, x);
-    return tile('r-' + r.key, r.e, r.name, x.stars ? 'got s' + x.stars : '', `${starsTxt(x.stars)}<span class="rt-bar"><i style="width:${pr.pct}%"></i></span>`); }).join('');
-  const singles = LG.SINGLES.map(x => tile('s-' + x.key, x.e, x.name, 'single ' + (a.singles[x.key] ? 'got' : ''), '')).join('');
+    return `<a class="rrow ${x.stars === 4 ? 'done' : ''}" href="${logroHref('r-' + r.key, p)}"><span class="rr-e">${r.e}</span>
+      <span class="rr-m"><b>${esc(r.name)}</b><small>${esc(LG.HOW[r.key] || r.desc)}</small>
+        <span class="rr-lv">${r.levels.map((l, i) => `<span class="${x.dates[i] ? 'on' : ''}"><i>${(x.dates[i] ? '★' : '☆').repeat(i + 1)}</i>${esc(LG.fmtValue(r, l))}</span>`).join('')}</span>
+        ${pr.next ? `<span class="rr-bar"><i style="width:${pr.pct}%"></i></span><small class="rr-v">${esc(LG.fmtValue(r, x.value))} / ${esc(LG.fmtValue(r, pr.next))}</small>` : ''}</span></a>`; }).join('');
+  const singles = LG.SINGLES.map(x => `<a class="ltile single ${a.singles[x.key] ? 'got' : ''}" href="${logroHref('s-' + x.key, p)}"><span class="lt-e">${x.e}</span><b>${esc(x.name)}</b></a>`).join('');
   const evb = EV.eventBadges(p.id, S.ev);
   view().innerHTML = `<section class="logros-pg">
     ${isMe ? '<h1 class="page-h">Logros</h1>' : `<a class="who lg-who" href="#/u/${esc(p.username)}">${avatarHtml(p, 36)}<span><b>${esc(p.display_name)}</b></span></a>`}
     ${rankCardHtml(p.id)}
-    <h3 class="sec-h">Legendarios</h3><div class="lgrid two">${legends}</div>
-    <h3 class="sec-h">Retos</h3><div class="lgrid">${retos}</div>
+    <h3 class="sec-h">Legendarios</h3><div class="embs">${legends}</div>
+    <h3 class="sec-h">Retos</h3><div class="rrows">${retos}</div>
     <h3 class="sec-h">Individuales</h3><div class="lgrid">${singles}</div>
     ${evb.length ? `<h3 class="sec-h">Eventos</h3><a class="vit" href="#/navidad">${evb.map(b => badgeHtml(b)).join('')}</a>` : ''}
   </section>`;
@@ -1184,9 +1205,15 @@ function quickBar() {
     const sub = st.status === 'soon' ? EV.countdown(st.ev.start) : st.status === 'live' ? `${st.total}/${max}` : `Nivel ${st.level}`;
     ev = `<a class="qpill ev" href="#/navidad"><span>🎄</span><b>Navidad</b><small>${sub}</small></a>`;
   }
-  const r = S.outing ? `<a class="qpill live" href="#/ronda"><span class="rb-dot"></span><b>En ronda</b><small>${RD.fmtDur(RD.outingStats(S.outing).mins)}</small></a>`
-    : `<button class="qpill" data-action="go-ronda">${I.map}<b>Empezar ronda</b></button>`;
-  return `<div class="qbar">${r}${ev}</div>`;
+  const r = S.outing ? `<a class="qpill live" href="#/ronda"><span class="rb-dot"></span><b>En ronda</b><small>${RD.fmtDur(RD.outingStats(S.outing).mins)}</small></a>` : '';
+  let wk = '';
+  if (S.weeks) {
+    const cur = S.weeks.current, me = cur.board.findIndex(b => b.uid === S.me.id), left = SW.timeLeft(cur.we);
+    const isMon = new Date().getDay() === 1, king = S.weeks.last?.board[0];
+    wk = isMon && king ? `<a class="qpill" href="#/ranking"><span>👑</span><b>${esc(profileById(king.uid)?.display_name || '¿?')}</b><small>ganó</small></a>`
+      : `<a class="qpill ${left.hot ? 'hot' : ''}" href="#/ranking"><span>${left.hot ? '🔥' : '🏁'}</span><b>Semana</b><small>${me >= 0 ? (me + 1) + '.º' : '—'}</small></a>`;
+  }
+  return r || ev || wk ? `<div class="qbar">${r}${wk}${ev}</div>` : '';
 }
 async function viewNavidad() {
   setTab(''); setHeader({ back: true, title: '' });
@@ -1211,6 +1238,34 @@ async function viewNavidad() {
     <p class="nv-rules">Cuenta todo menos «Otro», con foto y 10 min entre bebidas. Mínimo ${ev.minAport} para llevarte las recompensas.</p>
     ${st.status === 'done' ? `<button class="btn primary big" data-action="share-event">Compartir resumen</button>` : ''}
   </section>`;
+}
+
+// ---------- Semana en el Ranking ----------
+function weekCardHtml() {
+  const W = S.weeks; if (!W) return '';
+  const cur = W.current, top = cur.board.slice(0, 3), left = SW.timeLeft(cur.we);
+  const pod = (b, n) => { const p = b && profileById(b.uid);
+    return `<div class="wp p${n}">${p ? `<a href="#/u/${esc(p.username)}">${avatarHtml(p, n === 1 ? 64 : 48)}</a><b>${esc(p.display_name)}</b><small>${b.n}</small>` : `<span class="wp-empty"></span><b>—</b><small>&nbsp;</small>`}<i>${['', '👑', '🥈', '🥉'][n]}</i></div>`; };
+  const me = cur.board.findIndex(b => b.uid === S.me.id), mine = cur.board[me];
+  let meTxt = 'Aún no has sumado nada esta semana';
+  if (me === 0) meTxt = 'Vas 1.º 👑 ¡Aguanta!';
+  else if (me > 0 && me < 3) meTxt = `Vas ${me + 1}.º · a ${cur.board[0].n - mine.n + 1} del 1.º`;
+  else if (me >= 3) meTxt = `Vas ${me + 1}.º · a ${cur.board[2].n - mine.n + 1} del podio`;
+  return `<div class="wcard ${left.hot ? 'hot' : ''}">
+    <div class="wc-h"><span><b>Esta semana</b><small>${SW.fmtWeek(cur.ws)}</small></span>
+      <span class="wc-cd"><small>${left.hot ? 'Últimas horas 🔥' : 'Quedan'}</small><b id="wcd">${left.txt}</b></span></div>
+    <div class="wpod">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>
+    <p class="wc-me">${meTxt}</p></div>`;
+}
+function lastWeekHtml() {
+  const L = S.weeks?.last; if (!L || !L.board.length) return '';
+  return `<div class="wlast"><span class="wl-t">Semana pasada</span>
+    ${L.board.slice(0, 3).map((b, i) => `<a href="#/u/${esc(profileById(b.uid)?.username || '')}">${['👑', '🥈', '🥉'][i]} ${esc(profileById(b.uid)?.display_name || '¿?')}</a>`).join('')}
+    <button class="wl-share" data-action="share-week" aria-label="Compartir el podio">${I.share || '↗'}</button></div>`;
+}
+function palmaresHtml(uid) {
+  const x = S.weekly?.get(uid); if (!x || !(x.gold + x.silver + x.bronze)) return '';
+  return `<div class="palmares"><span>🥇 ${x.gold}</span><span>🥈 ${x.silver}</span><span>🥉 ${x.bronze}</span><span>🔥 mejor racha ${x.best}</span></div>`;
 }
 
 // ============================================================
@@ -1275,6 +1330,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'logout') { if (await confirmSheet('¿Cerrar sesión?', 'Cerrar sesión')) { await S.api.signOut(); S.me = null; location.hash = ''; viewAuth(); } }
   else if (act === 'go-ronda') go('#/ronda');
   else if (act === 'start-ronda') startRonda();
+  else if (act === 'ask-ronda') askRonda(true);
   else if (act === 'end-ronda') endRonda();
   else if (act === 'share-ronda') {
     const o = S.viewOuting; if (!o) return;
@@ -1287,6 +1343,10 @@ document.addEventListener('click', async (e) => {
     try { await S.api.deleteOuting(a.dataset.id); invalidate(); toast('Ronda borrada'); go('#/feed'); } catch (err) { toast(errMsg(err), 'err'); }
   }
   else if (act === 'rank-info') rankInfo();
+  else if (act === 'share-week') {
+    try { const r = await SW.shareWeekCard(S.weeks.last, profileById, CONFIG.APP_NAME); if (r === 'downloaded') toast('Imagen guardada 📸', 'ok'); }
+    catch (err) { if (err?.name !== 'AbortError') toast('No se pudo crear la imagen: ' + errMsg(err), 'err'); }
+  }
   else if (act === 'edit-vitrina') { e.stopPropagation(); editVitrina(); }
   else if (act === 'share-event') {
     a.disabled = true;

@@ -1,20 +1,23 @@
 // Cálculo de estadísticas en el cliente (13 personas → datos pequeños)
-import { TYPES, normName } from './util.js';
+import { TYPES, normName, litersOf } from './util.js';
 
 export const since = (rows, date) => date ? rows.filter(r => new Date(r.drunk_at) >= date) : rows;
 
 export function summarize(rows) {
   const byType = Object.fromEntries(TYPES.map(t => [t.id, 0]));
   const hist = Array(11).fill(0);
-  let total = 0, spent = 0, ratingSum = 0;
+  let total = 0, spent = 0, ratingSum = 0, liters = 0;
+  const places = new Set();
   for (const r of rows) {
     const q = r.quantity || 1;
+    liters += litersOf(r);
+    if (r.place_id != null || r.place) places.add(r.place_id != null ? 'p' + r.place_id : 'n' + normName(r.place));
     byType[r.type] = (byType[r.type] || 0) + q;
     total += q;
     if (r.price != null) spent += Number(r.price) * q;
     ratingSum += r.rating; hist[r.rating]++;
   }
-  return { entries: rows.length, total, byType, spent, avgRating: rows.length ? ratingSum / rows.length : null, hist };
+  return { entries: rows.length, total, byType, spent, avgRating: rows.length ? ratingSum / rows.length : null, hist, liters, places: places.size };
 }
 
 export function perUser(rows, profiles) {
